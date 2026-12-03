@@ -11,6 +11,7 @@ import time
 import uuid
 from decimal import Decimal as D
 from decimal import ROUND_UP
+from fractions import Fraction
 
 from peewee import NodeList
 from peewee import VirtualField
@@ -516,6 +517,10 @@ class TSR(TestModel):
     ts_2 = TimestampField(resolution=2)
 
 
+class TSExactUTC(TestModel):
+    ts = TimestampField(resolution=6, utc=True)
+
+
 class TestTimestampField(ModelTestCase):
     requires = [TSModel]
 
@@ -525,6 +530,71 @@ class TestTimestampField(ModelTestCase):
     def test_formats_not_shared(self):
         self.assertIsNot(TimestampField.formats, DateTimeField.formats)
         self.assertEqual(TimestampField.formats, DateTimeField.formats)
+
+    def test_exact_microsecond_ticks(self):
+        field = TimestampField(resolution=6, utc=True)
+        values = [
+            datetime.datetime(1970, 1, 1, microsecond=123456),
+            datetime.datetime(2025, 1, 1, microsecond=1),
+            datetime.datetime(2256, 1, 1, microsecond=1),
+            datetime.datetime(2256, 1, 1, microsecond=7),
+            datetime.datetime(9999, 1, 1, microsecond=123456),
+            datetime.datetime.max]
+        epoch = datetime.datetime(1970, 1, 1)
+        for value in values:
+            with self.subTest(value=value):
+                delta = value - epoch
+                expected = ((delta.days * 86400 + delta.seconds) * 1000000
+                            + delta.microseconds)
+                self.assertEqual(field.db_value(value), expected)
+
+    def test_exact_fractional_tick_rounding(self):
+        epoch = datetime.datetime(1970, 1, 1)
+        for year in (2025, 2256):
+            for microsecond in (500, 1500, 2500, 123450, 999999):
+                value = datetime.datetime(year, 1, 1, microsecond=microsecond)
+                delta = value - epoch
+                total_us = ((delta.days * 86400 + delta.seconds) * 1000000
+                            + delta.microseconds)
+                for resolution in (10, 100, 1000, 10000, 100000):
+                    with self.subTest(value=value, resolution=resolution):
+                        field = TimestampField(resolution=resolution, utc=True)
+                        expected = round(Fraction(total_us * resolution, 1000000))
+                        self.assertEqual(field.db_value(value), expected)
+
+    def test_exact_timestamp_aware_input(self):
+        epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+        for offset in (0, 330, -180):
+            value = datetime.datetime(2256, 1, 1, microsecond=1,
+                                      tzinfo=datetime.timezone(
+                                          datetime.timedelta(minutes=offset)))
+            delta = value - epoch
+            expected = ((delta.days * 86400 + delta.seconds) * 1000000
+                        + delta.microseconds)
+            for utc in (False, True):
+                with self.subTest(offset=offset, utc=utc):
+                    field = TimestampField(resolution=6, utc=utc)
+                    self.assertEqual(field.db_value(value), expected)
+
+    @requires_models(TSExactUTC)
+    def test_exact_timestamp_sqlite_roundtrip(self):
+        epoch = datetime.datetime(1970, 1, 1)
+        for value in (datetime.datetime(2256, 1, 1, microsecond=1),
+                      datetime.datetime.max):
+            with self.subTest(value=value):
+                delta = value - epoch
+                expected = ((delta.days * 86400 + delta.seconds) * 1000000
+                            + delta.microseconds)
+                try:
+                    TSExactUTC.ts.python_value(expected)
+                except (OSError, OverflowError, ValueError):
+                    self.skipTest('Platform cannot decode this timestamp')
+                record = TSExactUTC.create(ts=value)
+                query = TSExactUTC.select(TSExactUTC.ts).where(
+                    TSExactUTC.id == record.id)
+                stored = self.database.execute_sql(*query.sql()).fetchone()[0]
+                self.assertEqual(stored, expected)
+                self.assertEqual(TSExactUTC[record.id].ts, value)
 
     @requires_models(TSR)
     def test_timestamp_field_resolutions(self):

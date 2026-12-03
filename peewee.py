@@ -6287,8 +6287,8 @@ class TimestampField(BigIntegerField):
 
         timestamp = self.get_timestamp(value)
         if self.resolution > 1:
-            timestamp += (value.microsecond * .000001)
-            timestamp *= self.resolution
+            timestamp = (int(timestamp) * self.resolution +
+                         round(value.microsecond / self.ticks_to_microsecond))
         return int(round(timestamp))
 
     def python_value(self, value):

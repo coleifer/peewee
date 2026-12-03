@@ -3545,6 +3545,12 @@ Fields
    while still using an :class:`IntegerField` for storage. The default is
    second resolution.
 
+   For datetime inputs, whole seconds are scaled as integers so that
+   microsecond-resolution storage preserves the fractional part even for
+   distant dates. Lower resolutions round fractional ticks to the nearest
+   integer, with ties rounded to even. Platform timestamp-conversion limits
+   still apply when reading the stored value back.
+
    Also accepts a boolean parameter ``utc``, used to indicate whether the
    timestamps should be UTC. Default is ``False``.
 
