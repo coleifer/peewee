@@ -179,7 +179,7 @@ def gunzip(data):
 
 @udf(HELPER)
 def hostname(url):
-    return urlparse(url).hostname
+    return urlparse(url).hostname or ''
 
 @udf(HELPER)
 def toggle(key):
