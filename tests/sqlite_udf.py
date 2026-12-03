@@ -306,6 +306,41 @@ class TestScalarFunctions(BaseTestUDF):
             ('a.b.c.peewee', 1),
             ('a.charlesleifer.com', 1)])
 
+    def test_hostname_components(self):
+        cases = [
+            ('https://example.com/path', 'example.com'),
+            ('https://Example.COM/path', 'example.com'),
+            ('https://user:pass@example.com/path', 'example.com'),
+            ('https://example.com:8443/path', 'example.com'),
+            ('https://user:p@ss@Example.COM:8443/path', 'example.com'),
+            ('//example.com:80/path', 'example.com'),
+            ('http://[::1]/', '::1'),
+            ('http://[2001:db8::1]:8080/', '2001:db8::1'),
+            (b'https://user@example.com:8443/', b'example.com'),
+            ('www.example.com', ''),
+            ('/relative/path', ''),
+            ('', ''),
+            (None, b'')]
+        for url, expected in cases:
+            with self.subTest(url=url):
+                self.assertEqual(self.sql1('select hostname(?)', url), expected)
+
+    def test_hostname_grouping_ignores_authority_extras(self):
+        urls = [
+            'https://example.com/one',
+            'https://EXAMPLE.COM/two',
+            'https://user:pass@example.com/three',
+            'https://example.com:8443/four',
+            'https://other.example/five']
+        for url in urls:
+            APIResponse.create(url=url)
+        query = (APIResponse
+                 .select(fn.hostname(APIResponse.url), fn.COUNT(APIResponse.id))
+                 .group_by(fn.hostname(APIResponse.url))
+                 .order_by(fn.COUNT(APIResponse.id).desc()))
+        self.assertEqual(list(query.tuples()),
+                         [('example.com', 4), ('other.example', 1)])
+
     def test_toggle(self):
         self.assertEqual(self.sql1('select toggle(?)', 'foo'), 1)
         self.assertEqual(self.sql1('select toggle(?)', 'bar'), 1)

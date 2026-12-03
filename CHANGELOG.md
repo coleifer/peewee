@@ -7,6 +7,8 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+* Return the hostname component rather than the full URL authority from the
+  SQLite ``hostname()`` helper (#3117).
 * Implementations for [pgvector](https://docs.peewee-orm.com/en/latest/peewee/postgres.html#pgvector)
   and [sqlite-vec](https://docs.peewee-orm.com/en/latest/peewee/sqlite.html#sqlite-vec)
   extensions.

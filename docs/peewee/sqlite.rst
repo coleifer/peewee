@@ -159,7 +159,8 @@ Function example
    @db.func('hostname')
    def hostname(url):
        if url is not None:
-           return urlparse(url).netloc
+           parsed = urlparse(url)
+           return parsed.hostname or parsed.netloc
 
    # Call this function in our code:
    # The following finds the most common hostnames of referrers by count:
@@ -2702,6 +2703,11 @@ HELPER
 
    :param str url: URL to extract hostname from.
    :returns: hostname portion of URL
+
+   For URLs with a hostname, user information and the port are excluded.
+   The URL parser normalizes hostname case and removes IPv6 brackets. For
+   example, ``https://user:pass@Example.COM:8443/path`` returns
+   ``example.com``, and ``http://[::1]:8080/`` returns ``::1``.
 
 .. function:: toggle(key)
 
