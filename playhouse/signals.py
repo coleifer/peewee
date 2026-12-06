@@ -65,8 +65,7 @@ class Model(_Model):
         pre_init.send(self)
 
     def save(self, force_insert=False, only=None):
-        pk_value = self._pk if self._meta.primary_key else True
-        created = force_insert or not bool(pk_value)
+        created = force_insert or self._pk is None
         pre_save.send(self, created=created)
         ret = super(Model, self).save(force_insert, only)
         post_save.send(self, created=created)
