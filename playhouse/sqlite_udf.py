@@ -294,6 +294,8 @@ class _heap_agg(object):
         return value
 
     def step(self, value):
+        if value is None:
+            return
         self.ct += 1
         heapq.heappush(self.heap, self.process(value))
 
@@ -333,6 +335,8 @@ class duration(object):
         self._min = self._max = None
 
     def step(self, value):
+        if value is None:
+            return
         dt = format_date_time_sqlite(value)
         if self._min is None or dt < self._min:
             self._min = dt
@@ -391,6 +395,8 @@ class _range(object):
         self._min = self._max = None
 
     def step(self, value):
+        if value is None:
+            return
         if self._min is None or value < self._min:
             self._min = value
         if self._max is None or value > self._max:
@@ -407,10 +413,14 @@ class stddev(object):
         self.n = 0
         self.values = []
     def step(self, v):
+        if v is None:
+            return
         self.n += 1
         self.values.append(v)
     def finalize(self):
-        if self.n <= 1:
+        if self.n == 0:
+            return
+        elif self.n == 1:
             return 0
         mean = sum(self.values) / self.n
         return math.sqrt(sum((i - mean) ** 2 for i in self.values) / (self.n - 1))
