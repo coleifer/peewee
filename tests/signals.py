@@ -16,9 +16,17 @@ class B(BaseSignalModel):
 
 class SubB(B): pass
 
+class IntPK(BaseSignalModel):
+    key = IntegerField(primary_key=True)
+    value = TextField()
+
+class StrPK(BaseSignalModel):
+    key = CharField(primary_key=True)
+    value = TextField()
+
 
 class TestSignals(ModelTestCase):
-    requires = [A, B, SubB]
+    requires = [A, B, SubB, IntPK, StrPK]
 
     def tearDown(self):
         super(TestSignals, self).tearDown()
@@ -68,6 +76,39 @@ class TestSignals(ModelTestCase):
         a = A(id=10, a='x')
         a.save(True)
         self.assertEqual(state, [True])
+
+    def _assert_save_with_falsey_pk(self, model, key):
+        state = []
+
+        @signals.pre_save(sender=model)
+        def pre_save(sender, instance, created):
+            state.append(('pre', created))
+
+        @signals.post_save(sender=model)
+        def post_save(sender, instance, created):
+            state.append(('post', created))
+
+        instance = model(key=key, value='first')
+        self.assertEqual(instance.save(force_insert=True), 1)
+        instance.value = 'second'
+        self.assertEqual(instance.save(), 1)
+
+        fetched = model.get_by_id(key)
+        self.assertEqual(fetched.value, 'second')
+        fetched.value = 'third'
+        self.assertEqual(fetched.save(only=[model.value]), 1)
+        self.assertEqual(model.get_by_id(key).value, 'third')
+        self.assertEqual(model.select().count(), 1)
+        self.assertEqual(state, [
+            ('pre', True), ('post', True),
+            ('pre', False), ('post', False),
+            ('pre', False), ('post', False)])
+
+    def test_save_zero_primary_key(self):
+        self._assert_save_with_falsey_pk(IntPK, 0)
+
+    def test_save_empty_primary_key(self):
+        self._assert_save_with_falsey_pk(StrPK, '')
 
     def test_pre_delete(self):
         state = []

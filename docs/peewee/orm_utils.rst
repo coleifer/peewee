@@ -837,6 +837,11 @@ The following signals are provided:
 ``pre_init``
     Called when a model instance is initialized.
 
+For models with a primary key, the save signals distinguish a missing key
+(``None``) from a falsey key value such as ``0`` or ``''``. Updating an existing
+row with one of these values sends ``created=False``. Saving with
+``force_insert=True`` sends ``created=True``, including for falsey keys.
+
 .. warning::
    Signals fire only through the high-level instance methods
    (:meth:`~Model.save`, :meth:`~Model.delete_instance`). Bulk
