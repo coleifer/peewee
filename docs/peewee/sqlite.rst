@@ -2620,6 +2620,12 @@ Once registered, call functions via Peewee's ``fn`` namespace or raw SQL:
             .order_by(fn.COUNT(Link.id).desc())
             .tuples())
 
+The numeric aggregates ``range``, ``minrange``, ``avgrange`` and ``stddev``,
+and the date aggregates ``duration``, ``mintdiff`` and ``avgtdiff``, ignore
+``NULL`` inputs. A group with no non-``NULL`` observations returns ``NULL``.
+This allows these functions to aggregate nullable columns without first
+filtering out missing values.
+
 Available functions
 ^^^^^^^^^^^^^^^^^^^
 
@@ -2657,6 +2663,8 @@ DATE
 
    *Aggregate*: minimum difference between any two datetimes.
 
+   Ignores ``NULL`` inputs. Returns ``NULL`` with fewer than two observations.
+
 .. function:: avgtdiff(datetime_value)
 
    :param datetime_value: A date-time.
@@ -2664,12 +2672,16 @@ DATE
 
    *Aggregate*: average difference between consecutive values.
 
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
+
 .. function:: duration(datetime_value)
 
    :param datetime_value: A date-time.
    :returns: Duration from smallest to largest value in list, in seconds.
 
    *Aggregate*: duration from the smallest to the largest value, in seconds.
+
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
 
 FILE
 ~~~~
@@ -2775,6 +2787,8 @@ MATH
 
    *Aggregate*: minimum distance between two numbers in the sequence.
 
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
+
 .. function:: avgrange(val)
 
    :param val: Value
@@ -2782,12 +2796,25 @@ MATH
 
    *Aggregate*: average distance between consecutive numbers in the sequence.
 
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
+
 .. function:: range(val)
 
    :param val: Value
    :returns: The range from the smallest to largest value in sequence.
 
    *Aggregate*: range of values observed.
+
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
+
+.. function:: stddev(val)
+
+   :param val: Number in the sequence.
+   :returns: Sample standard deviation of the observed values.
+
+   *Aggregate*: standard deviation using the sample size minus one as divisor.
+
+   Ignores ``NULL`` inputs. Returns ``NULL`` for no observations and 0 for one.
 
 .. function:: median(val)
 

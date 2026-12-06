@@ -170,6 +170,42 @@ class TestAggregates(BaseTestUDF):
         self._store_values(19, 4, 5, 20, 5, 8)
         self.assertEqual(self.sql1('select range(x) from generic'), 16)
 
+    def _assert_null_observations(self, values, aggregates):
+        cases = (
+            (),
+            (None,),
+            (None, None),
+            values[:1],
+            (None,) + values[:1] + (None,),
+            values,
+            (None,) + values,
+            values[:1] + (None,) + values[1:],
+            values + (None,),
+            (None, values[0], None, values[1], None, values[2], None))
+        for observations in cases:
+            Generic.delete().execute()
+            self._store_values(*observations)
+            count = sum(value is not None for value in observations)
+            for name, single, multiple in aggregates:
+                with self.subTest(aggregate=name, observations=observations):
+                    expected = (None if not count else
+                                single if count == 1 else multiple)
+                    self.assertEqual(self.sql1(
+                        'select %s(x) from generic' % name), expected)
+
+    def test_numeric_aggregates_null_observations(self):
+        self._assert_null_observations((0, 4, 8), (
+            ('range', 0, 8),
+            ('minrange', 0, 4),
+            ('avgrange', 0, 4.0),
+            ('stddev', 0, 4.0)))
+
+    def test_date_aggregates_null_observations(self):
+        self._assert_null_observations(tuple(self.mts(i) for i in (0, 4, 8)), (
+            ('duration', 0, 8),
+            ('mintdiff', None, 4),
+            ('avgtdiff', 0, 4.0)))
+
 
 class TestScalarFunctions(BaseTestUDF):
     requires = MODELS
