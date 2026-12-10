@@ -2739,6 +2739,10 @@ HELPER
 MATH
 ~~~~
 
+The ``stddev`` aggregate centers and scales finite observations before
+accumulating squared deviations, avoiding intermediate overflow or underflow
+when the standard deviation itself is representable.
+
 .. function:: randomrange(start, end=None, step=None)
 
    :param int start: Start of range (inclusive)
@@ -2788,6 +2792,16 @@ MATH
    :returns: The range from the smallest to largest value in sequence.
 
    *Aggregate*: range of values observed.
+
+.. function:: stddev(val)
+
+   :param val: Numeric observation.
+   :returns: Sample standard deviation of non-NULL observations.
+
+   *Aggregate*: standard deviation with the sample size minus one as divisor.
+   NULL observations are ignored. Empty and NULL-only groups return NULL; a
+   single observation returns zero. Multiple observations containing infinity
+   return NULL. Constant finite observations return zero even at large magnitudes.
 
 .. function:: median(val)
 

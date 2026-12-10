@@ -422,8 +422,20 @@ class stddev(object):
             return
         elif self.n == 1:
             return 0
-        mean = sum(self.values) / self.n
-        return math.sqrt(sum((i - mean) ** 2 for i in self.values) / (self.n - 1))
+        if not all(math.isfinite(v) for v in self.values):
+            return None
+        origin, high = min(self.values), max(self.values)
+        if not math.isfinite(high - origin):
+            # Opposite-sign extremes can overflow before centering.
+            origin = origin / 2 + high / 2
+        scale = max(abs(v - origin) for v in self.values)
+        if not scale:
+            return 0
+        # Center before scaling to preserve small differences at large offsets.
+        values = [(v - origin) / scale for v in self.values]
+        mean = math.fsum(values) / self.n
+        variance = math.fsum((v - mean) ** 2 for v in values) / (self.n - 1)
+        return math.sqrt(variance) * scale
 
 
 def _parse_match_info(buf):

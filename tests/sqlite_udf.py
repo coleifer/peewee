@@ -1,5 +1,6 @@
 import datetime
 import json
+import math
 import random
 
 from peewee import *
@@ -169,6 +170,42 @@ class TestAggregates(BaseTestUDF):
         Generic.delete().execute()
         self._store_values(19, 4, 5, 20, 5, 8)
         self.assertEqual(self.sql1('select range(x) from generic'), 16)
+
+    def test_stddev_finite_magnitudes(self):
+        large = 1e200
+        ulp = math.ldexp(1.0, math.frexp(large)[1] - 53)
+        cases = (
+            ((1e308, 1e308), 0),
+            ((1e200, 2e200), 1e200 / math.sqrt(2)),
+            ((1e-200, 2e-200), 1e-200 / math.sqrt(2)),
+            ((-1e308, 0.0, 1e308), 1e308),
+            ((0.0, 1e154, 2e154), 1e154),
+            ((0.0, 1e-200, 2e-200), 1e-200),
+            ((large, large + ulp, large + 2 * ulp), ulp),
+            ((2**62, 2**62 + 1, 2**62 + 2), 1),
+            ((0, 4, 8), 4))
+        for values, expected in cases:
+            for observations in (values, values[::-1], (None,) + values + (None,)):
+                with self.subTest(observations=observations):
+                    Generic.delete().execute()
+                    self._store_values(*observations)
+                    actual = self.sql1('select stddev(x) from generic')
+                    self.assertTrue(math.isfinite(actual))
+                    if expected:
+                        self.assertAlmostEqual(actual / expected, 1.0, places=14)
+                    else:
+                        self.assertEqual(actual, 0)
+
+    def test_stddev_empty_single_and_nonfinite(self):
+        for observations, expected in (
+                ((), None), ((None, None), None), ((42,), 0),
+                ((None, 42, None), 0), ((0, 0, 0), 0),
+                ((float('inf'),), 0), ((float('inf'), 1), None),
+                ((float('-inf'), float('inf')), None)):
+            with self.subTest(observations=observations):
+                Generic.delete().execute()
+                self._store_values(*observations)
+                self.assertEqual(self.sql1('select stddev(x) from generic'), expected)
 
 
 class TestScalarFunctions(BaseTestUDF):
