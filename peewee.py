@@ -2934,9 +2934,27 @@ class Insert(_WriteQuery):
             default = defaults.get(column, None if nullable else SENTINEL)
             plan.append((column.name, keys, converter, is_fk, default))
 
+        # Any key or value that does not correspond to a column being
+        # inserted would otherwise be silently dropped.
+        accepted = set()
+        for _, keys, _, _, _ in plan:
+            accepted.update(keys)
+
         values = []
         for row in rows:
             is_dict = isinstance(row, Mapping)
+            if is_dict:
+                extra = [key for key in row if key not in accepted]
+                if extra:
+                    raise ValueError(
+                        'Unexpected field(s) in insert row: %s. Every row '
+                        'must contain the same fields, or the fields must '
+                        'be specified using fields=[...].' % ', '.join(
+                            getattr(key, 'name', str(key)) for key in extra))
+            elif len(row) > len(plan):
+                raise ValueError(
+                    'Insert row has %d values, but only %d field(s) are '
+                    'being inserted.' % (len(row), len(plan)))
             cells = []
             for i, (name, keys, converter, is_fk, default) in enumerate(plan):
                 val = SENTINEL

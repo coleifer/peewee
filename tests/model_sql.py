@@ -1025,6 +1025,27 @@ class TestModelSQL(ModelDatabaseTestCase):
             'INSERT INTO "ckm" ("category", "key", "value") '
             'VALUES (?, ?, ?), (?, ?, ?)'), ['c1', 'k1', 1, 'c2', 'k2', 2])
 
+    def test_insert_many_extra_values(self):
+        # Values that do not correspond to a field being inserted must
+        # not be silently dropped.
+        queries = [
+            # A field that only appears in a later dict row.
+            Person.insert_many([{'first': 'f1'},
+                                {'first': 'f2', 'last': 'l2'}]),
+            # An unrecognized key in a later dict row.
+            Person.insert_many([{'first': 'f1'},
+                                {'first': 'f2', 'bogus': 'x'}]),
+            # A dict key outside the explicitly-specified fields.
+            Person.insert_many([{'first': 'f1', 'last': 'l1'}],
+                               fields=[Person.first]),
+            # More values in a tuple row than fields being inserted.
+            User.insert_many([('charlie', 'extra')],
+                             fields=[User.username]),
+        ]
+        for query in queries:
+            with self.assertRaises(ValueError):
+                __sql__(query)
+
     def test_insert_query(self):
         select = (Person
                   .select(Person.id, Person.first)
