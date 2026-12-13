@@ -963,6 +963,29 @@ class TestSchemaMigration(ModelTestCase):
             db.execute_sql('DROP TABLE IF EXISTS "uc"')
 
     @requires_sqlite
+    def test_rebuild_preserves_generated_columns(self):
+        db = self.database
+        if db.server_version < (3, 31):
+            self.skipTest('requires sqlite 3.31 or newer')
+
+        db.execute_sql('DROP TABLE IF EXISTS "items"')
+        db.execute_sql('CREATE TABLE "items" (qty INTEGER, '
+                       'doubled INTEGER GENERATED ALWAYS AS (qty * 2) VIRTUAL, '
+                       'note VARCHAR(16), tripled INTEGER AS (qty * 3) STORED)')
+        try:
+            db.execute_sql("INSERT INTO items (qty, note) VALUES (5, 'x')")
+            migrate(self.migrator.alter_column_type('items', 'note',
+                                                    TextField(null=True)))
+            self.assertEqual(db.get_columns('items')[1].data_type, 'TEXT')
+            self.assertEqual(db.execute_sql('SELECT * FROM items').fetchall(),
+                             [(5, 10, 'x', 15)])
+            db.execute_sql('UPDATE items SET qty = 7')
+            self.assertEqual(db.execute_sql('SELECT * FROM items').fetchall(),
+                             [(7, 14, 'x', 21)])
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS "items"')
+
+    @requires_sqlite
     def test_rebuild_preserves_triggers(self):
         db = self.database
         db.execute_sql('DROP TABLE IF EXISTS "tg"')

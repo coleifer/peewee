@@ -797,9 +797,11 @@ class SqliteMigrator(SchemaMigrator):
 
     @operation
     def _update_column(self, table, column_to_update, fn):
-        columns = set(column.name.lower()
-                      for column in self.database.get_columns(table))
-        if column_to_update.lower() not in columns:
+        # PRAGMA table_info omits generated columns. Keep their definitions
+        # in CREATE TABLE, but only copy values for writable columns.
+        original_to_new = {col.name: col.name
+                           for col in self.database.get_columns(table)}
+        if column_to_update.lower() not in map(str.lower, original_to_new):
             raise ValueError('Column "%s" does not exist on "%s"' %
                              (column_to_update, table))
 
@@ -826,32 +828,17 @@ class SqliteMigrator(SchemaMigrator):
         column_defs = [col.strip() for col in split_columns]
 
         new_column_defs = []
-        new_column_names = []
-        original_column_names = []
-        constraint_terms = ('foreign ', 'primary ', 'constraint ', 'check ',
-                            'unique ')
-
         for column_def in column_defs:
             column_name, = self.column_name_re.match(column_def).groups()
-
             if column_name == column_to_update:
-                new_column_def = fn(column_name, column_def)
-                if new_column_def:
-                    new_column_defs.append(new_column_def)
-                    original_column_names.append(column_name)
-                    column_name, = self.column_name_re.match(
-                        new_column_def).groups()
-                    new_column_names.append(column_name)
-            else:
-                new_column_defs.append(column_def)
+                column_def = fn(column_name, column_def)
+                if not column_def:
+                    del original_to_new[column_name]
+                    continue
+                new_name, = self.column_name_re.match(column_def).groups()
+                original_to_new[column_name] = new_name
+            new_column_defs.append(column_def)
 
-                # Avoid treating constraints as columns.
-                if not column_def.lower().startswith(constraint_terms):
-                    new_column_names.append(column_name)
-                    original_column_names.append(column_name)
-
-        # Create a mapping of original columns to new columns.
-        original_to_new = dict(zip(original_column_names, new_column_names))
         new_column = original_to_new.get(column_to_update)
 
         fk_filter_fn = lambda column_def: column_def
@@ -889,9 +876,9 @@ class SqliteMigrator(SchemaMigrator):
         populate_table = NodeList((
             SQL('INSERT INTO'),
             Entity(temp_table),
-            EnclosedNodeList([Entity(col) for col in new_column_names]),
+            EnclosedNodeList([Entity(col) for col in original_to_new.values()]),
             SQL('SELECT'),
-            CommaNodeList([Entity(col) for col in original_column_names]),
+            CommaNodeList([Entity(col) for col in original_to_new]),
             SQL('FROM'),
             Entity(table)))
         drop_original = NodeList([SQL('DROP TABLE'), Entity(table)])

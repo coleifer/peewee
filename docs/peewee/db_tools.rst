@@ -639,6 +639,9 @@ Migration API
    SQLite supports or emulates most schema-altering operations, but the code
    path is dependent on the library version.
 
+   When a migration rebuilds a table, SQLite recomputes generated columns
+   from the copied data. This applies to both ``VIRTUAL`` and ``STORED`` columns.
+
    SQLite 3.53.0 added ``ALTER TABLE`` support for table constraints, so
    ``add_constraint`` and ``drop_constraint`` work on 3.53 and newer.
    Older versions raise ``NotImplementedError``. ``add_unique`` is not
