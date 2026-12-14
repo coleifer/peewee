@@ -951,8 +951,8 @@ class TestSchemaMigration(ModelTestCase):
         db.execute_sql('CREATE TABLE "uc" ("id" INTEGER PRIMARY KEY, '
                        '"a" TEXT, "b" TEXT, UNIQUE (a, b))')
         try:
-            # Without the 'unique ' constraint term, the rebuild treats the
-            # bare UNIQUE (a, b) as a column and raises OperationalError.
+            # The bare UNIQUE (a, b) is a constraint. Copying it as a column
+            # raises OperationalError.
             migrate(self.migrator.add_not_null('uc', 'a', legacy=True))
             row = db.execute_sql('SELECT sql FROM sqlite_master '
                                  "WHERE type='table' AND name='uc'").fetchone()
@@ -961,6 +961,40 @@ class TestSchemaMigration(ModelTestCase):
                 '"a" TEXT NOT NULL, "b" TEXT, UNIQUE (a, b))'))
         finally:
             db.execute_sql('DROP TABLE IF EXISTS "uc"')
+
+    @skip_unless(IS_SQLITE_35, 'requires generated columns')
+    def test_rebuild_generated_columns(self):
+        db = self.database
+        db.execute_sql('DROP TABLE IF EXISTS "gc"')
+        db.execute_sql('CREATE TABLE "gc" ("id" INTEGER PRIMARY KEY, '
+                       '"a" INTEGER, "v" INTEGER AS (a * 2) VIRTUAL, '
+                       '"s" INTEGER AS (a * 3) STORED)')
+        try:
+            db.execute_sql('INSERT INTO "gc" ("id", "a") VALUES (1, 5)')
+            # Generated columns cannot be copied. The rebuild keeps their
+            # definitions and sqlite computes the values.
+            migrate(self.migrator.add_not_null('gc', 'a', legacy=True))
+            query = 'SELECT "a", "v", "s" FROM "gc"'
+            self.assertEqual(db.execute_sql(query).fetchall(), [(5, 10, 15)])
+            db.execute_sql('UPDATE "gc" SET "a" = 7')
+            self.assertEqual(db.execute_sql(query).fetchall(), [(7, 14, 21)])
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS "gc"')
+
+    @requires_sqlite
+    def test_rebuild_column_definition_not_found(self):
+        db = self.database
+        db.execute_sql('DROP TABLE IF EXISTS "sp"')
+        db.execute_sql('CREATE TABLE "sp" ("id" INTEGER PRIMARY KEY, '
+                       '"a b" TEXT)')
+        try:
+            # The column exists, but its definition cannot be located in the
+            # table sql. Raise instead of rebuilding the table unchanged.
+            self.assertRaises(ValueError, migrate,
+                              self.migrator.add_not_null('sp', 'a b',
+                                                         legacy=True))
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS "sp"')
 
     @requires_sqlite
     def test_rebuild_preserves_triggers(self):
