@@ -286,7 +286,7 @@ To accomplish this with Peewee, the implementation is approximately:
 .. code-block:: python
 
     def count(query, database):
-        # Select([source1, ... sourcen], [column1, ...columnn])
+        # Select([source1, ... sourcen], [column1, ...column])
         wrapped = Select(from_list=[query], columns=[fn.COUNT(SQL('1'))])
         curs = wrapped.tuples().execute(database)
         return curs[0][0]  # Return first column from first row of result.

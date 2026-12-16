@@ -6724,7 +6724,7 @@ class ForeignKeyField(Field):
     def __getattr__(self, attr):
         if attr.startswith('__'):
             # Prevent recursion error when deep-copying.
-            raise AttributeError('Cannot look-up non-existant "__" methods.')
+            raise AttributeError('Cannot look-up non-existent "__" methods.')
         if attr in self.rel_model._meta.fields:
             return self.rel_model._meta.fields[attr]
         raise AttributeError('Foreign-key has no attribute %s, nor is it a '
