@@ -402,6 +402,28 @@ class TestSchemaMigration(ModelTestCase):
             with self.database.transaction():
                 Person.create(last_name='Last2')
 
+    @requires_sqlite
+    def test_drop_default_sqlite_value_forms(self):
+        # Negative/decimal defaults used to be left in place silently, and
+        # a string default containing a space produced invalid SQL.
+        db = SqliteDatabase(':memory:')
+        db.execute_sql(
+            'CREATE TABLE cfg ('
+            'id INTEGER PRIMARY KEY, '
+            'neg INTEGER DEFAULT -1 NOT NULL, '
+            'dec REAL DEFAULT 3.14, '
+            "msg TEXT DEFAULT 'hello world', "
+            "q TEXT DEFAULT 'it''s ok', "
+            'expr INTEGER DEFAULT (1 + (2 * 3)))')
+        migrator = SqliteMigrator(db)
+        for column in ('neg', 'dec', 'msg', 'q', 'expr'):
+            migrate(migrator.drop_column_default('cfg', column))
+        sql = db.execute_sql(
+            "SELECT sql FROM sqlite_master WHERE name='cfg'").fetchone()[0]
+        self.assertNotIn('DEFAULT', sql)
+        self.assertIn('neg INTEGER NOT NULL', sql)
+        db.close()
+
     def test_add_not_null(self, legacy=False):
         kw = {'legacy': legacy} if IS_SQLITE else {}
         self._create_people()
