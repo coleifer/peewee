@@ -607,6 +607,41 @@ class MySQLColumn(namedtuple('_Column', ('name', 'definition', 'null', 'pk',
     def is_null(self):
         return self.null == 'YES'
 
+    def _default_sql(self):
+        # DESCRIBE reports the default without quotes for string columns
+        # on both MySQL and MariaDB, and as None when there is no default
+        # (or an implicit DEFAULT NULL). MODIFY/CHANGE replace the whole
+        # column definition, so the default has to be restated here or
+        # it is silently dropped.
+        if self.default is None:
+            return None
+        default = str(self.default)
+        extra = self.extra or ''
+        if 'DEFAULT_GENERATED' in extra:
+            # Expression default, e.g. (uuid()) or CURRENT_TIMESTAMP.
+            if default.startswith('(') or re.match(r'(?i)(current_timestamp|current_date|current_time|localtime|localtimestamp)(\(\d*\))?$', default):
+                return 'DEFAULT %s' % default
+            return 'DEFAULT (%s)' % default
+        if re.match(r'(?i)(current_timestamp|current_date|current_time|localtime|localtimestamp)(\(\d*\))?$', default):
+            # MariaDB reports e.g. current_timestamp() with no
+            # DEFAULT_GENERATED marker in the extra column.
+            return 'DEFAULT %s' % default
+        column_type = re.match(r'[a-z]+', self.definition.lower()).group()
+        if column_type in ('tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'decimal', 'numeric', 'float', 'double', 'real', 'year'):
+            if re.match(r'^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$', default):
+                return 'DEFAULT %s' % default
+        if column_type == 'bit' and re.match(r"(?i)^b'[01]*'$", default):
+            return 'DEFAULT %s' % default
+        if column_type in ('tinytext', 'text', 'mediumtext', 'longtext', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'json'):
+            # MariaDB allows expression defaults on these types and
+            # DESCRIBE shows them unquoted, e.g. concat('a', 'b'), while
+            # a literal default is shown already quoted.
+            if re.match(r'^[a-z_][a-z0-9_]*\(.*\)$', default, re.I | re.S):
+                return 'DEFAULT (%s)' % default
+            if len(default) >= 2 and default[0] == default[-1] == "'":
+                return 'DEFAULT %s' % default
+        return "DEFAULT '%s'" % default.replace('\\', '\\\\').replace("'", "''")
+
     def sql(self, column_name=None, is_null=None):
         if is_null is None:
             is_null = self.is_null
@@ -615,16 +650,24 @@ class MySQLColumn(namedtuple('_Column', ('name', 'definition', 'null', 'pk',
         parts = [
             Entity(column_name),
             SQL(self.definition)]
-        if self.is_unique:
-            parts.append(SQL('UNIQUE'))
+        # No UNIQUE here: MODIFY/CHANGE keep the existing unique index,
+        # and restating UNIQUE creates a duplicate index every time.
         if is_null:
             parts.append(SQL('NULL'))
         else:
             parts.append(SQL('NOT NULL'))
+        default_sql = self._default_sql()
+        if default_sql:
+            parts.append(SQL(default_sql))
         if self.is_pk:
             parts.append(SQL('PRIMARY KEY'))
         if self.extra:
-            parts.append(SQL(self.extra))
+            # DEFAULT_GENERATED only describes where the default came
+            # from, it is not valid in a column definition.
+            extra = re.sub(r'\bDEFAULT_GENERATED\b', '', self.extra).strip()
+            extra = re.sub(r'\s+', ' ', extra)
+            if extra:
+                parts.append(SQL(extra))
         return NodeList(parts)
 
 
