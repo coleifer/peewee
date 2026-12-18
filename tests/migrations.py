@@ -1431,6 +1431,57 @@ class TestMigratorSchema(DatabaseTestCase):
             self.assertRaises(ValueError, op.run)
 
 
+class TestMySQLColumnSql(BaseTestCase):
+    def column_sql(self, row, **kwargs):
+        database = MySQLDatabase('test')
+        column = MySQLColumn(*row)
+        return database.get_sql_context().sql(column.sql(**kwargs)).query()[0]
+
+    def test_string_default_preserved(self):
+        self.assertEqual(
+            self.column_sql(('status', 'varchar(32)', 'YES', '', 'pending', '')),
+            "`status` varchar(32) NULL DEFAULT 'pending'")
+        self.assertEqual(
+            self.column_sql(('status', 'varchar(32)', 'YES', '', 'pending', ''),
+                            is_null=False),
+            "`status` varchar(32) NOT NULL DEFAULT 'pending'")
+
+    def test_numeric_default_preserved(self):
+        self.assertEqual(
+            self.column_sql(('retries', 'int', 'NO', '', '3', '')),
+            '`retries` int NOT NULL DEFAULT 3')
+        self.assertEqual(
+            self.column_sql(('price', 'decimal(10,2)', 'NO', '', '-1.50', '')),
+            '`price` decimal(10,2) NOT NULL DEFAULT -1.50')
+
+    def test_unique_not_restated(self):
+        self.assertEqual(
+            self.column_sql(('code', 'varchar(32)', 'NO', 'UNI', 'ABC', ''),
+                            column_name='sku'),
+            "`sku` varchar(32) NOT NULL DEFAULT 'ABC'")
+
+    def test_no_default(self):
+        self.assertEqual(
+            self.column_sql(('status', 'varchar(32)', 'YES', '', None, '')),
+            '`status` varchar(32) NULL')
+
+    def test_expression_and_timestamp_defaults(self):
+        self.assertEqual(
+            self.column_sql(('created', 'timestamp', 'NO', '',
+                             'CURRENT_TIMESTAMP',
+                             'DEFAULT_GENERATED on update CURRENT_TIMESTAMP')),
+            '`created` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ' 
+            'on update CURRENT_TIMESTAMP')
+        self.assertEqual(
+            self.column_sql(('created', 'datetime', 'YES', '',
+                             'current_timestamp()', '')),
+            '`created` datetime NULL DEFAULT current_timestamp()')
+        self.assertEqual(
+            self.column_sql(('uid', 'varchar(36)', 'NO', '', '(uuid())',
+                             'DEFAULT_GENERATED')),
+            '`uid` varchar(36) NOT NULL DEFAULT (uuid())')
+
+
 @skip_unless(IS_MYSQL)
 class TestMySQLMigratorSchema(DatabaseTestCase):
     """A MySQL schema is a database, unqualified names use the connection's."""
