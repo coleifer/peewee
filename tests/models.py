@@ -4676,18 +4676,20 @@ class TestScalarIntegration(ModelTestCase):
         count = User.select(fn.COUNT(User.id)).scalar()
         self.assertEqual(count, 3)
 
-    def test_scalar_implicit_limit(self):
+    def test_scalar_no_implicit_limit(self):
         for u in ('huey', 'mickey', 'zaizee'):
             User.create(username=u)
-        query = User.select(User.username).order_by(User.username.desc())
-        self.assertEqual(query.scalar(), 'zaizee')
-        self.assertHistory(1, [
-            ('SELECT "t1"."username" FROM "users" AS "t1" '
-             'ORDER BY "t1"."username" DESC LIMIT ?', [1])])
 
-        # The limit is applied to an internal clone, not the query itself.
-        self.assertEqual([u.username for u in query],
-                         ['zaizee', 'mickey', 'huey'])
+        # A limit on an aggregate can force MySQL to use a full-table scan, see
+        # #3133 and #3068.
+        self.assertEqual(User.select(fn.COUNT(User.id)).scalar(), 3)
+        self.assertHistory(1, [
+            ('SELECT COUNT("t1"."id") FROM "users" AS "t1"', [])])
+
+        self.assertEqual(User.select().count(), 3)
+        self.assertHistory(1, [
+            ('SELECT COUNT(1) FROM (SELECT 1 FROM "users" AS "t1") '
+             'AS "_wrapped"', [])])
 
     def test_scalar_as_tuple(self):
         for u in ('huey', 'mickey', 'zaizee'):

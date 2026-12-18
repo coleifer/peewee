@@ -17,6 +17,8 @@ https://github.com/coleifer/peewee/releases
   Fixes partial indexes on a boolean under psycopg3.
 * `SchemaMigrator.add_column_default()` inlines its value under psycopg3,
   which cannot bind parameters in DDL.
+* `scalar()` no longer applies a `LIMIT 1` (added in 4.4.0, #3068). On MySQL 
+  the limit was turning aggregates handled by index merge into full scans.
 
 [View commits](https://github.com/coleifer/peewee/compare/4.5.3...master)
 

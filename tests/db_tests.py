@@ -437,8 +437,8 @@ class TestQueryHooks(ModelTestCase):
         self.assertEqual(len(self.events), n + 1)
         self.assertEqual(self.events[-1].sql, (
             'SELECT COUNT(1) FROM '
-            '(SELECT 1 FROM "users" AS "t1") AS "_wrapped" LIMIT ?'))
-        self.assertEqual(self.events[-1].params, [1])
+            '(SELECT 1 FROM "users" AS "t1") AS "_wrapped"'))
+        self.assertEqual(self.events[-1].params, [])
 
     def test_query_hooks_transaction(self):
         # BEGIN / COMMIT are not queries and do not reach the hooks.
