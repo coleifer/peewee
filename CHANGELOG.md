@@ -19,6 +19,9 @@ https://github.com/coleifer/peewee/releases
   which cannot bind parameters in DDL.
 * `scalar()` no longer applies a `LIMIT 1` (added in 4.4.0, #3068). On MySQL 
   the limit was turning aggregates handled by index merge into full scans.
+* MySQL migrator `add_not_null()`, `drop_not_null()` and `rename_column()`
+  now preserve the column default, and no longer create a duplicate unique
+  index on unique columns. Fixes #3130.
 
 [View commits](https://github.com/coleifer/peewee/compare/4.5.3...master)
 
