@@ -758,6 +758,20 @@ class MySQLMigrator(SchemaMigrator):
                 .sql(self._table(table)))
 
 
+def _skip_quoted(sql, i):
+    """Return the index just past the quoted literal starting at i."""
+    quote = sql[i]
+    i += 1
+    while i < len(sql):
+        if sql[i] == quote:
+            if i + 1 < len(sql) and sql[i + 1] == quote:
+                i += 2  # Escaped quote.
+                continue
+            return i + 1
+        i += 1
+    return i
+
+
 class SqliteMigrator(SchemaMigrator):
     """
     SQLite supports a subset of ALTER TABLE queries, view the docs for the
@@ -1002,9 +1016,41 @@ class SqliteMigrator(SchemaMigrator):
     @operation
     def drop_column_default(self, table, column):
         def _drop_default(column_name, column_def):
-            col = re.sub(r'DEFAULT\s+[\w"\'\(\)]+(\s|$)', '', column_def,
-                         flags=re.I)
-            return col.strip()
+            # Find the DEFAULT keyword, then remove it together with its
+            # value. The value may be a parenthesized expression, a quoted
+            # string/blob literal (which can contain spaces and escaped
+            # quotes), or a signed numeric literal / keyword such as
+            # -1, 3.14 or CURRENT_TIMESTAMP.
+            match = re.search(r'\bDEFAULT\s+', column_def, flags=re.I)
+            if not match:
+                return column_def.strip()
+            start, i = match.start(), match.end()
+            if i < len(column_def) and column_def[i] == '(':
+                depth = 0
+                while i < len(column_def):
+                    char = column_def[i]
+                    if char in '"\'':
+                        i = _skip_quoted(column_def, i)
+                        continue
+                    elif char == '(':
+                        depth += 1
+                    elif char == ')':
+                        depth -= 1
+                        if depth == 0:
+                            i += 1
+                            break
+                    i += 1
+            elif i < len(column_def) and column_def[i] in '"\'':
+                i = _skip_quoted(column_def, i)
+            elif re.match(r"[xX]'", column_def[i:]):
+                # Blob literal, e.g. X'00ff'.
+                i = _skip_quoted(column_def, i + 1)
+            else:
+                token = re.match(r'[+-]?[\w.]+', column_def[i:])
+                if token:
+                    i += token.end()
+            col = column_def[:start] + column_def[i:]
+            return re.sub(r'\s+', ' ', col).strip()
         return self._update_column(table, column, _drop_default)
 
     @operation
