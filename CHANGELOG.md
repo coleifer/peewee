@@ -19,6 +19,11 @@ https://github.com/coleifer/peewee/releases
   which cannot bind parameters in DDL.
 * `scalar()` no longer applies a `LIMIT 1` (added in 4.4.0, #3068). On MySQL 
   the limit was turning aggregates handled by index merge into full scans.
+* Better handling of modifications to columns in MySQL, ensuring default,
+  comment and any collation are preserved (#3130). Also ensures we don't end up
+  w/redundant unique indexes.
+* More robust handling of migrations requiring table-rebuild in SQLite, now
+  STRICT and WITHOUT ROWID are properly retained (#3131).
 
 [View commits](https://github.com/coleifer/peewee/compare/4.5.3...master)
 

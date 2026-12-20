@@ -11,6 +11,8 @@ from functools import partial
 from peewee import *
 from peewee import _truncate_constraint_name
 from playhouse.migrate import *
+from playhouse.migrate import _set_null
+from playhouse.migrate import _split
 from playhouse.migrations import MigrationError
 from playhouse.migrations import Runner
 from playhouse.migrations import main as migrations_cli
@@ -784,6 +786,47 @@ class TestSchemaMigration(ModelTestCase):
         self.assertEqual(foreign_key.dest_column, 'id')
         self.assertEqual(foreign_key.dest_table, 'users')
 
+    @skip_unless(IS_MYSQL)
+    def test_mysql_column_definition_preserved(self):
+        db = self.database
+        # Only drivers that format the query need a literal % doubled.
+        formatted, = db.execute_sql("SELECT '%%'").fetchone()
+        percent = '%%' if formatted == '%' else '%'
+        db.execute_sql('DROP TABLE IF EXISTS `md`')
+        db.execute_sql('CREATE TABLE `md` (`id` INT AUTO_INCREMENT '
+                       "PRIMARY KEY, `a` VARCHAR(32) DEFAULT 'x, y' "
+                       "COMMENT '50" + percent + " c', "
+                       '`b` INT NOT NULL DEFAULT 3, '
+                       "`c` VARCHAR(32) NOT NULL DEFAULT 'z' UNIQUE, "
+                       "`e` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+        try:
+            migrate(self.migrator.add_not_null('md', 'a'),
+                    self.migrator.drop_not_null('md', 'b'),
+                    self.migrator.rename_column('md', 'c', 'd'),
+                    self.migrator.drop_not_null('md', 'd'),
+                    self.migrator.drop_not_null('md', 'e'))
+
+            # MariaDB reports string defaults quoted, and functions in
+            # lower-case with parentheses.
+            columns = [(c.name, c.null, c.default and
+                        c.default.strip("'()").lower())
+                       for c in db.get_columns('md')]
+            self.assertEqual(columns, [
+                ('id', False, None), ('a', False, 'x, y'), ('b', True, '3'),
+                ('d', True, 'z'), ('e', True, 'current_timestamp')])
+            comment, = db.execute_sql(
+                'SELECT column_comment FROM information_schema.columns '
+                'WHERE table_schema = DATABASE() AND table_name = %s '
+                'AND column_name = %s', ('md', 'a')).fetchone()
+            self.assertEqual(comment, '50% c')
+
+            # The unique index is kept and not duplicated.
+            indexes = [(i.name, i.columns) for i in db.get_indexes('md')]
+            self.assertEqual(sorted(indexes), [
+                ('PRIMARY', ['id']), ('c', ['d'])])
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS `md`')
+
     @skip_unless(IS_MYSQL, 'FK ON DELETE/UPDATE reconstruction is MySQL-only')
     @requires_models(FKPage)
     def test_fk_actions_preserved(self):
@@ -997,6 +1040,47 @@ class TestSchemaMigration(ModelTestCase):
             db.execute_sql('DROP TABLE IF EXISTS "sp"')
 
     @requires_sqlite
+    def test_rebuild_preserves_definitions(self):
+        db = self.database
+        db.execute_sql('DROP TABLE IF EXISTS "pd"')
+        db.execute_sql('CREATE TABLE "pd" ("id" INTEGER PRIMARY KEY, '
+                       '"a" INTEGER, "b" TEXT DEFAULT \'x,  y\', '
+                       'CHECK (coalesce(nullif(id, 0), a) > 0)) '
+                       'WITHOUT ROWID')
+        try:
+            # A comma inside a string or nested parentheses does not separate
+            # columns. Whitespace inside a string and table options are kept.
+            migrate(self.migrator.add_not_null('pd', 'a', legacy=True))
+            row = db.execute_sql('SELECT sql FROM sqlite_master '
+                                 "WHERE type='table' AND name='pd'").fetchone()
+            self.assertEqual(row[0], (
+                'CREATE TABLE "pd" ("id" INTEGER PRIMARY KEY, '
+                '"a" INTEGER NOT NULL, "b" TEXT DEFAULT \'x,  y\', '
+                'CHECK (coalesce(nullif(id, 0), a) > 0)) WITHOUT ROWID'))
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS "pd"')
+
+    @requires_sqlite
+    def test_drop_default_forms(self):
+        db = self.database
+        db.execute_sql('DROP TABLE IF EXISTS "dd"')
+        db.execute_sql('CREATE TABLE "dd" ("id" INTEGER PRIMARY KEY, '
+                       '"a" INTEGER DEFAULT -1, "b" REAL DEFAULT 3.14, '
+                       '"c" TEXT DEFAULT \'x y\' NOT NULL, '
+                       '"d" TEXT DEFAULT (datetime(\'now\')), '
+                       'is_default INTEGER DEFAULT 0)')
+        try:
+            names = ['a', 'b', 'c', 'd', 'is_default']
+            for name in names:
+                migrate(self.migrator.drop_column_default('dd', name))
+            columns = db.get_columns('dd')
+            self.assertEqual([c.name for c in columns], ['id'] + names)
+            self.assertEqual([c.default for c in columns], [None] * 6)
+            self.assertFalse(columns[3].null)
+        finally:
+            db.execute_sql('DROP TABLE IF EXISTS "dd"')
+
+    @requires_sqlite
     def test_rebuild_preserves_triggers(self):
         db = self.database
         db.execute_sql('DROP TABLE IF EXISTS "tg"')
@@ -1205,6 +1289,44 @@ class TestSchemaMigration(ModelTestCase):
         self.assertEqual(len(name), 64)
         self.assertEqual(name, _truncate_constraint_name(
             '_'.join(['very_long_table_name'] + columns)))
+
+
+class TestDefinitionHelpers(BaseTestCase):
+    def test_split(self):
+        # Separators inside a string or parentheses are ignored, and the
+        # split stops where the enclosing list closes.
+        columns = "a INT, b TEXT DEFAULT 'x,y', CHECK (f(a, b) > 0)) STRICT"
+        self.assertEqual(_split(columns, ','), [
+            'a INT', " b TEXT DEFAULT 'x,y'", ' CHECK (f(a, b) > 0)'])
+        self.assertEqual(_split('`a b` "c d" \'it\'\'s e\' f', ' '), [
+            '`a b`', '"c d"', "'it''s e'", 'f'])
+
+    def test_set_null(self):
+        cases = (
+            # definition, NOT NULL, NULL.
+            ("varchar(32) DEFAULT 'x'",
+             "varchar(32) NOT NULL DEFAULT 'x'",
+             "varchar(32) NULL DEFAULT 'x'"),
+            ('int NOT NULL DEFAULT 3',
+             'int NOT NULL DEFAULT 3',
+             'int NULL DEFAULT 3'),
+            ('timestamp NULL DEFAULT NULL',
+             'timestamp NOT NULL',
+             'timestamp NULL'),
+            # MariaDB rejects the clause after an inline CHECK.
+            ('int DEFAULT NULL CHECK (`c` > 0)',
+             'int NOT NULL CHECK (`c` > 0)',
+             'int NULL CHECK (`c` > 0)'),
+            ('int DEFAULT 5 CHECK (`c` > 0)',
+             'int NOT NULL DEFAULT 5 CHECK (`c` > 0)',
+             'int NULL DEFAULT 5 CHECK (`c` > 0)'),
+            # Words inside a string are not keywords.
+            ("text COMMENT 'NOT NULL'",
+             "text COMMENT 'NOT NULL' NOT NULL",
+             "text COMMENT 'NOT NULL' NULL"))
+        for definition, not_null, null in cases:
+            self.assertEqual(_set_null(definition, False), not_null)
+            self.assertEqual(_set_null(definition, True), null)
 
 
 class BadNames(TestModel):
