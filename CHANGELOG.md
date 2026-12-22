@@ -7,6 +7,10 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+[View commits](https://github.com/coleifer/peewee/compare/4.5.4...master)
+
+## 4.5.4
+
 * Implementations for [pgvector](https://docs.peewee-orm.com/en/latest/peewee/postgres.html#pgvector)
   and [sqlite-vec](https://docs.peewee-orm.com/en/latest/peewee/sqlite.html#sqlite-vec)
   extensions.
@@ -25,7 +29,7 @@ https://github.com/coleifer/peewee/releases
 * More robust handling of migrations requiring table-rebuild in SQLite, now
   STRICT and WITHOUT ROWID are properly retained (#3131).
 
-[View commits](https://github.com/coleifer/peewee/compare/4.5.3...master)
+[View commits](https://github.com/coleifer/peewee/compare/4.5.3...4.5.4)
 
 ## 4.5.3
 
