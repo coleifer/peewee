@@ -142,6 +142,15 @@ class TestAggregates(BaseTestUDF):
         self._store_values(4, 4, 1, 8, 2, 2, 5, 8, 1)
         self.assertEqual(self.sql1('select median(x) from generic;'), 4)
 
+        # NULL observations are skipped, like the other aggregates.
+        Generic.delete().execute()
+        self._store_values(None, None, 1, 2, 9)
+        self.assertEqual(self.sql1('select median(x) from generic;'), 2)
+
+        Generic.delete().execute()
+        self._store_values(None, None)
+        self.assertEqual(self.sql1('select median(x) from generic;'), None)
+
     def test_mode(self):
         self.assertEqual(self.sql1('select mode(x) from generic;'), None)
 
@@ -150,6 +159,15 @@ class TestAggregates(BaseTestUDF):
 
         self._store_values(4, 5, 6, 1, 3, 4, 1, 4, 9, 3, 4)
         self.assertEqual(self.sql1('select mode(x) from generic;'), 4)
+
+        # NULL observations are skipped, like the other aggregates.
+        Generic.delete().execute()
+        self._store_values(None, None, 1, 1, 2)
+        self.assertEqual(self.sql1('select mode(x) from generic;'), 1)
+
+        Generic.delete().execute()
+        self._store_values(None, None)
+        self.assertEqual(self.sql1('select mode(x) from generic;'), None)
 
     def test_ranges(self):
         self.assertEqual(self.sql1('select minrange(x) from generic'), None)

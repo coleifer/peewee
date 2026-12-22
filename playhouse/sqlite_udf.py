@@ -355,7 +355,7 @@ class mode(object):
         self.items = collections.Counter()
 
     def step(self, *args):
-        self.items.update(args)
+        self.items.update(arg for arg in args if arg is not None)
 
     def finalize(self):
         if self.items:

@@ -352,6 +352,8 @@ cdef class median(object):
         return x
 
     def step(self, item):
+        if item is None:
+            return
         self.items.append(item)
         self.ct += 1
 
