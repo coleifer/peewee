@@ -1067,6 +1067,15 @@ class AsyncPostgresqlConnection(AsyncConnectionWrapper):
         return CursorAdapter(records, rowcount=rowcount,
                              description=description)
 
+    async def begin(self, tr):
+        # An abandoned iterate() has a transaction open until it is finalized.
+        # Wait for it, otherwise tr is nested inside and rolled back with it.
+        await self._acquire_lock()
+        try:
+            await tr.start()
+        finally:
+            self._lock.release()
+
     async def execute_iter(self, sql, params=None):
         if params:
             sql = self._translate_placeholders(sql)
@@ -1145,7 +1154,7 @@ class AsyncPgAtomic(_async_transaction_helper, _callable_context_manager):
         conn = await_(self.db.aconnect())
         with __exception_wrapper__:
             self._tx = conn.conn.transaction(*a, **k)
-            await_(self._tx.start())
+            await_(conn.begin(self._tx))
         self._mark = len(self.db._state.commit_callbacks)
 
     def commit(self, begin=True):

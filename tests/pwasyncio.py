@@ -2060,6 +2060,18 @@ class IntegrationTests(object):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['avg_val'], 95.0)
 
+    async def test_iterate_early_break_then_atomic(self):
+        await self.seed(3)
+        async with self.db:
+            async for row in self.db.iterate(TestModel.select()):
+                break
+            async with self.db.atomic():
+                await self.create_record()
+            await self.create_record()
+
+        # Count from another task, and so from another connection.
+        await asyncio.create_task(self.assertCount(5))
+
     async def test_iterate_sequential(self):
         await self.seed(20)
         query = (TestModel.select()
