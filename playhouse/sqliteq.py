@@ -124,48 +124,43 @@ class Writer(object):
         self.queue = queue
 
     def run(self):
-        conn = self.database.connection()
         try:
             while True:
-                try:
-                    if conn is None:  # Paused.
-                        if self.wait_unpause():
-                            conn = self.database.connection()
-                    else:
-                        conn = self.loop(conn)
-                except ShutdownException:
-                    logger.info('writer received shutdown request, exiting.')
-                    return
+                self.loop()
+        except ShutdownException:
+            logger.info('writer received shutdown request, exiting.')
         finally:
-            if conn is not None:
-                self.database._close(conn)
-                self.database._state.reset()
+            self.disconnect()
+
+    def disconnect(self):
+        if not self.database.is_closed():
+            self.database.close()
 
     def wait_unpause(self):
-        op, obj = self.queue.get()
-        if op is UNPAUSE:
-            logger.info('writer unpaused - reconnecting to database.')
-            obj.set()
-            return True
-        elif op is SHUTDOWN:
-            raise ShutdownException()
-        elif op is PAUSE:
-            logger.error('writer received pause, but is already paused.')
-            obj.set()
-        else:
-            obj.set_result(None, WriterPaused())
-            logger.warning('writer paused, not handling %s', obj)
+        while True:
+            op, obj = self.queue.get()
+            if op is UNPAUSE:
+                logger.info('writer unpaused.')
+                obj.set()
+                return
+            elif op is SHUTDOWN:
+                raise ShutdownException()
+            elif op is PAUSE:
+                logger.error('writer received pause, but is already paused.')
+                obj.set()
+            else:
+                obj.set_result(None, WriterPaused())
+                logger.warning('writer paused, not handling %s', obj)
 
-    def loop(self, conn):
+    def loop(self):
         op, obj = self.queue.get()
         if op is QUERY:
             self.execute(obj)
         elif op is PAUSE:
             logger.info('writer paused - closing database connection.')
-            self.database._close(conn)
-            self.database._state.reset()
+            self.disconnect()
             obj.set()
-            return
+            self.wait_unpause()
         elif op is UNPAUSE:
             logger.error('writer received unpause, but is already running.')
             obj.set()
@@ -173,11 +168,13 @@ class Writer(object):
             raise ShutdownException()
         else:
             logger.error('writer received unsupported object: %s', obj)
-        return conn
 
     def execute(self, obj):
         logger.debug('received query %s', obj.sql)
         try:
+            # Connect when first needed. This way the caller gets any error,
+            # and functions registered in the meantime are available.
+            self.database.connection()
             cursor = self.database._execute(obj.sql, obj.params)
             with __exception_wrapper__:
                 rows = cursor.fetchall()  # Sqlite may raise on any row.

@@ -85,6 +85,25 @@ class BaseTestQueueDatabase(object):
         self.assertEqual(curs.rowcount, 1)
         self.database.stop()
 
+    def test_failed_connect(self):
+        database = SqliteQueueDatabase(None, **self.database_config)
+        curs = database.execute_sql('create table x (y)', timeout=5)
+        self.assertRaises(InterfaceError, curs.fetchall)
+
+        # The writer is still running, and connects once it is able to.
+        database.init(':memory:')
+        curs = database.execute_sql('create table x (y)', timeout=5)
+        self.assertEqual(curs.fetchall(), [])
+        database.stop()
+
+    def test_function_registered_after_start(self):
+        self.database.start()
+        time.sleep(0.01)
+        self.database.register_function(lambda s: s.upper(), 'shout')
+        User.insert(name=fn.shout('huey')).execute()
+        self.assertEqual(User.get().name, 'HUEY')
+        self.database.stop()
+
     def test_integrity_error(self):
         self.database.start()
         u = User.create(name='u')
