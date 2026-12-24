@@ -19,6 +19,7 @@ from .base import TestModel
 from .base import db_loader
 from .base import get_sqlite_db
 from .base import skip_if
+from .base import skip_unless
 
 
 get_db = partial(db_loader, 'sqlite', db_class=SqliteQueueDatabase)
@@ -66,6 +67,22 @@ class BaseTestQueueDatabase(object):
         self.database.start()
         curs = self.database.execute_sql('foo bar baz')
         self.assertRaises(OperationalError, curs.fetchone)
+        self.database.stop()
+
+    @skip_unless(db.server_version >= (3, 35), 'requires returning')
+    def test_error_reading_rows(self):
+        # The deferred fk is checked after the row has been returned. The error
+        # must not stop the writer.
+        execute = partial(self.database.execute_sql, timeout=5)
+        self.database.start()
+        execute('pragma foreign_keys = 1')
+        execute('create table "tdb_fk" ("user_id" integer references '
+                '"threaded_db_test_user" ("id") deferrable initially deferred)')
+        curs = execute('insert into "tdb_fk" values (99) returning "user_id"')
+        self.assertRaises(IntegrityError, curs.fetchall)
+
+        curs = execute('insert into "tdb_fk" values (null)')
+        self.assertEqual(curs.rowcount, 1)
         self.database.stop()
 
     def test_integrity_error(self):

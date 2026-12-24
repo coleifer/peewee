@@ -13,6 +13,7 @@ except ImportError:
     GThread = GQueue = GEvent = None
 
 from peewee import SqliteDatabase
+from peewee import __exception_wrapper__
 
 
 logger = logging.getLogger('peewee.sqliteq')
@@ -40,11 +41,11 @@ class AsyncCursor(object):
         self._cursor = self._exc = self._idx = self._rows = None
         self._ready = False
 
-    def set_result(self, cursor, exc=None):
+    def set_result(self, cursor, exc=None, rows=()):
         self._cursor = cursor
         self._exc = exc
         self._idx = 0
-        self._rows = cursor.fetchall() if exc is None else []
+        self._rows = rows
         self._event.set()
         return self
 
@@ -178,12 +179,11 @@ class Writer(object):
         logger.debug('received query %s', obj.sql)
         try:
             cursor = self.database._execute(obj.sql, obj.params)
-        except Exception as execute_err:
-            cursor = None
-            exc = execute_err  # python3 is so fucking lame.
-        else:
-            exc = None
-        return obj.set_result(cursor, exc)
+            with __exception_wrapper__:
+                rows = cursor.fetchall()  # Sqlite may raise on any row.
+        except Exception as exc:
+            return obj.set_result(None, exc)
+        return obj.set_result(cursor, rows=rows)
 
 
 class SqliteQueueDatabase(SqliteDatabase):
