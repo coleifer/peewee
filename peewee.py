@@ -9318,11 +9318,9 @@ def _parent_keys(parent_query, cols):
         sub = parent_query.alias('_compound')
         return Select((sub,), [getattr(sub.c, c.column_name) for c in cols])
     sub = parent_query.select(*cols)
-    # MySQL rejects LIMIT directly inside IN so move it into a derived table.
-    if parent_query._limit is not None or parent_query._offset is not None:
-        sub = sub.alias('_limited')
-        return Select((sub,), [getattr(sub.c, c.column_name) for c in cols])
-    return sub
+    if parent_query._distinct:
+        return sub  # DISTINCT ON uses the order to pick its rows.
+    return sub.order_by()  # May refer to a column that was just replaced.
 
 
 def _join_parent_keys(query, parent_query, pairs):
@@ -9343,8 +9341,22 @@ def _join_parent_keys(query, parent_query, pairs):
 
 def _relate(query, parent_query, pairs, strategy):
     # Pairs are (column on query, the column it matches on parent_query).
+    if parent_query._limit is not None or parent_query._offset is not None:
+        # Run a second time, a limited query can return different rows.
+        strategy = PREFETCH_TYPE.MATERIALIZE
+
     if strategy == PREFETCH_TYPE.JOIN:
         return _join_parent_keys(query, parent_query, pairs)
+    elif strategy == PREFETCH_TYPE.MATERIALIZE:
+        # Use the keys of the rows already in memory, not a subquery.
+        exprs = []
+        for col, key in pairs:
+            keys = dict.fromkeys(p.__data__.get(key.name)
+                                 for p in parent_query)
+            keys.pop(None, None)
+            exprs.append(col << list(keys))
+        return query.where(reduce(operator.or_, exprs))
+
     expr = reduce(operator.or_, [col << _parent_keys(parent_query, (key,))
                                  for col, key in pairs])
     return query.where(expr)
@@ -9498,34 +9510,15 @@ class Load(Node):
         # Modifiers (where/order/limit/joins) live on the supplied query.
         return self._query if self._query is not None else rel_model.select()
 
-    @staticmethod
-    def _distinct(parents, get_key):
-        keys, seen = [], set()
-        for parent in parents:
-            key = get_key(parent)
-            if key is not None and key not in seen:
-                seen.add(key)
-                keys.append(key)
-        return keys
-
-    def _link_children(self, query, parent_query, parents):
-        # MATERIALIZE: use the parents' in-memory keys, not a subquery.
+    def _link_children(self, query, parent_query):
         field = self._field
-        if self._strategy == PREFETCH_TYPE.MATERIALIZE:
-            keys = self._distinct(parents,
-                                  lambda p: getattr(p, field.rel_field.name))
-            return query.where(field << keys)
         # Resolve the key on parent_query.model so aliased parents render
         # against their alias.
         pk = getattr(parent_query.model, field.rel_field.name)
         return _relate(query, parent_query, [(field, pk)], self._strategy)
 
-    def _link_parent(self, query, parent_query, parents):
+    def _link_parent(self, query, parent_query):
         field = self._field
-        if self._strategy == PREFETCH_TYPE.MATERIALIZE:
-            keys = self._distinct(parents,
-                                  lambda p: p.__data__.get(field.name))
-            return query.where(field.rel_field << keys)
         fk = getattr(parent_query.model, field.name)
         return _relate(query, parent_query, [(field.rel_field, fk)],
                        self._strategy)
@@ -9534,13 +9527,13 @@ class Load(Node):
         field = self._field
         if self._is_backref:
             if self._per_parent is not None:
-                child_query = self._windowed(parent_query, parents, depth)
+                child_query = self._windowed(parent_query, depth)
             else:
                 child_query = self._link_children(self._base(field.model),
-                                                  parent_query, parents)
+                                                  parent_query)
         else:
             child_query = self._link_parent(self._base(field.rel_model),
-                                            parent_query, parents)
+                                            parent_query)
         # The whole tree runs on the database the parent ran against.
         children = list(child_query.execute(database))
         _bucket(field, self._is_backref, children, parents)
@@ -9560,7 +9553,7 @@ class Load(Node):
         agg = fn.MAX(node) if 'DESC' in o.direction.upper() else fn.MIN(node)
         return Ordering(agg, o.direction, o.collation, o.nulls)
 
-    def _windowed(self, parent_query, parents, depth=0):
+    def _windowed(self, parent_query, depth=0):
         # Top-N children per parent via a ranking CTE. The outer joins back for
         # full rows and orders by rank, so the relation's joins stay inside.
         field = self._field
@@ -9579,7 +9572,7 @@ class Load(Node):
         inner = (base.select(*pks, rn).order_by().limit(None).offset(None)
                  .group_by(*pks, field))
         # Unique name per depth so a nested windowed parent doesn't collide.
-        cte = (self._link_children(inner, parent_query, parents)
+        cte = (self._link_children(inner, parent_query)
                .cte('_load_ranked_%d' % depth))
         on = reduce(operator.and_,
                     [pk == getattr(cte.c, pk.column_name) for pk in pks])

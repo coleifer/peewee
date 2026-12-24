@@ -6717,18 +6717,19 @@ Queries
 
    ``strategy`` controls how a relation restricts itself to the parents already
    fetched. The default ``WHERE`` strategy embeds the parent query in an ``IN``
-   subquery (a limited or paginated parent is wrapped as a derived table):
+   subquery:
 
    .. code-block:: python
 
-      query = User.select().paginate(1, 20).with_related(Load(User.tweets))
+      query = User.select().where(User.active).with_related(Load(User.tweets))
 
    .. code-block:: sql
 
       SELECT * FROM "tweet"
-      WHERE "user_id" IN (
-          SELECT "_limited"."id"
-          FROM (SELECT "id" FROM "user" LIMIT 20 OFFSET 0) AS "_limited")
+      WHERE "user_id" IN (SELECT "id" FROM "user" WHERE "active")
+
+   If the parent has a ``LIMIT`` or ``OFFSET``, running it again could return
+   different rows, so ``MATERIALIZE`` (described below) is always used.
 
    ``JOIN`` instead joins the relation against the parent query as a derived
    table. It returns the same rows and only the query shape differs:

@@ -3,11 +3,21 @@ from peewee import *
 from .base import ModelTestCase
 from .base import TestModel
 from .base import get_in_memory_db
+from .base import IS_MYSQL
 from .base import IS_POSTGRESQL
+from .base import requires_models
 from .base import skip_if
 from .base import skip_unless
 from .base_models import Package
 from .base_models import PackageItem
+
+
+class LPUser(TestModel):
+    name = CharField(unique=True)
+    bio = TextField()
+
+class LPNote(TestModel):
+    user = ForeignKeyField(LPUser, backref='notes')
 
 
 # backref='tweets' on base User would overwrite User.tweets process-wide.
@@ -278,8 +288,8 @@ class TestWithRelated(ModelTestCase):
                                  ['hiss', 'meow', 'purr'])
 
     def test_limited_parent_subquery(self):
-        # MySQL rejects LIMIT directly inside an IN subquery. A limited parent
-        # is wrapped in a derived table (harmless elsewhere).
+        # A limited parent can return different rows if it is run again, so its
+        # keys are passed as values.
         for pt in PREFETCH_TYPE.values():
             with self.assertQueryCount(2):
                 query = (User
@@ -296,11 +306,8 @@ class TestWithRelated(ModelTestCase):
                 self.assertHistory(1, [
                     ('SELECT "t1"."id", "t1"."user_id", "t1"."content", '
                      '"t1"."published", "t1"."timestamp" '
-                     'FROM "tweet" AS "t1" WHERE ("t1"."user_id" IN '
-                     '(SELECT "_limited"."id" FROM '
-                     '(SELECT "t2"."id" FROM "user" AS "t2" '
-                     'ORDER BY "t2"."username" LIMIT ? OFFSET ?) '
-                     'AS "_limited"))', [2, 0])])
+                     'FROM "tweet" AS "t1" WHERE ("t1"."user_id" IN (?, ?))',
+                     [u.id for u in query])])
 
     def test_get_with_load_tree(self):
         # get() paginates the parent. The load survives the implicit LIMIT.
@@ -315,7 +322,7 @@ class TestWithRelated(ModelTestCase):
                              ['hiss', 'meow', 'purr'])
 
     def test_limited_parent_offset_only(self):
-        # OFFSET without LIMIT is also wrapped in the derived table.
+        # OFFSET without LIMIT is handled the same way.
         for pt in PREFETCH_TYPE.values():
             query = (User
                      .select()
@@ -324,6 +331,43 @@ class TestWithRelated(ModelTestCase):
                      .with_related(Load(User.tweets, strategy=pt)))
             got = [(u.username, len(u.tweets)) for u in query]
             self.assertEqual(got, [('mickey', 2), ('zaizee', 0)])
+
+    @requires_models(LPUser, LPNote)
+    def test_limited_parent_unstable(self):
+        # Selecting only the key can use the index on name, which has the rows
+        # in a different order. A random order differs every time.
+        with self.database.atomic():
+            for i in range(50):
+                user = LPUser.create(name='n%02d' % (99 - i), bio='x' * 50)
+                LPNote.create(user=user)
+
+        users = LPUser.select().limit(3)
+        random = users.order_by(fn.RAND() if IS_MYSQL else fn.RANDOM())
+        for pt in PREFETCH_TYPE.values():
+            notes = Load(LPUser.notes, strategy=pt)
+            for query in (users, random):
+                self.assertEqual(
+                    [len(u.notes) for u in query.with_related(notes)],
+                    [1, 1, 1])
+                self.assertEqual(len(query.with_related(notes).get().notes), 1)
+
+        for query in (users, random):
+            self.assertEqual([len(u.notes) for u in query.prefetch(LPNote)],
+                             [1, 1, 1])
+
+    def test_parent_order_not_selected(self):
+        # The parent is reduced to its key, which drops the ordered column.
+        ct = fn.COUNT(Tweet.id).alias('ct')
+        distinct = (User.select().join(Tweet).distinct()
+                    .order_by(User.username))
+        grouped = (User.select(User, ct).join(Tweet).group_by(User)
+                   .order_by(ct.desc()))
+        for pt in PREFETCH_TYPE.values():
+            tweets = Load(User.tweets, strategy=pt)
+            for query in (distinct, grouped, distinct.limit(5)):
+                accum = [(u.username, len(u.tweets))
+                         for u in query.with_related(tweets)]
+                self.assertEqual(accum, [('huey', 3), ('mickey', 2)])
 
     def test_limited_parent_forward_fk(self):
         for pt in PREFETCH_TYPE.values():
@@ -1186,8 +1230,7 @@ class TestWithRelatedLimit(ModelTestCase):
              'SELECT "t4"."id" FROM "tweet" AS "t4" '
              'INNER JOIN "_load_ranked_0" '
              'ON ("t4"."id" = "_load_ranked_0"."id") '
-             'WHERE ("_load_ranked_0"."_rn" <= ?) '
-             'ORDER BY "_load_ranked_0"."_rn")) '
+             'WHERE ("_load_ranked_0"."_rn" <= ?))) '
              'GROUP BY "t1"."id", "t1"."tweet_id") '
              'SELECT "t5"."id", "t5"."tweet_id", "t5"."reaction_id" '
              'FROM "favorite" AS "t5" INNER JOIN "_load_ranked_1" '
