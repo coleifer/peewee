@@ -373,6 +373,20 @@ class TestModelDDL(ModelDatabaseTestCase):
             ('CREATE INDEX test_idx ON idxmodel2 (name)', []),
         ])
 
+    def test_drop_index_mysql(self):
+        class IdxModel(TestModel):
+            name = CharField(index=True)
+            class Meta:
+                database = MySQLDatabase(None)
+
+        def assertDrop(expected):
+            query, = IdxModel._schema._drop_indexes()
+            self.assertEqual(query.query(), (expected, []))
+
+        assertDrop('DROP INDEX `idx_model_name` ON `idx_model`')
+        IdxModel._meta.schema = 'other'
+        assertDrop('DROP INDEX `idx_model_name` ON `other`.`idx_model`')
+
     def test_index_nulls_distinct(self):
         class A(self.database.Model):
             key = CharField()
@@ -1331,6 +1345,32 @@ class TMPartial(TestModel):
 
 TMPartial.add_index(TMPartial.index(TMPartial.key, unique=True,
                                     where=(TMPartial.active == True)))
+
+
+class TMDropIndex(TestModel):
+    a = IntegerField(index=True)
+    b = IntegerField(unique=True)
+
+    class Meta:
+        indexes = ((('a', 'b'), False),)
+
+
+class TestDropIndexesIntegration(ModelTestCase):
+    requires = [TMDropIndex]
+
+    def test_drop_indexes(self):
+        def indexes():
+            return sorted(index.columns for index
+                          in self.database.get_indexes('tm_drop_index')
+                          if index.columns != ['id'])
+
+        self.assertEqual(indexes(), [['a'], ['a', 'b'], ['b']])
+        TMDropIndex._schema.drop_indexes()
+        self.assertEqual(indexes(), [])
+
+        TMDropIndex._schema.create_indexes()
+        TMDropIndex._schema.drop_index(TMDropIndex.a)
+        self.assertEqual(indexes(), [['a', 'b'], ['b']])
 
 
 @skip_if(IS_MYSQL, 'requires partial-index support')

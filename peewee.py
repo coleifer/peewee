@@ -3697,6 +3697,7 @@ class Database(_callable_context_manager):
 
     # Feature toggles.
     compound_select_parentheses = CSQ_PARENTHESES_NEVER
+    drop_index_on_table = False
     for_update = False
     index_schema_prefix = False
     index_using_precedes_table = False
@@ -4983,6 +4984,7 @@ class MySQLDatabase(Database):
     mariadb = False  # JSON value-marking flavor: JSON_COMPACT vs CAST AS JSON.
 
     compound_select_parentheses = CSQ_PARENTHESES_UNNESTED
+    drop_index_on_table = True
     for_update = True
     index_using_precedes_table = True
     limit_max = 2 ** 64 - 1
@@ -7166,14 +7168,15 @@ class SchemaManager(object):
         statement = 'DROP INDEX '
         if safe and self.database.safe_drop_index:
             statement += 'IF EXISTS '
-        if isinstance(index._table, Table) and index._table._schema:
-            index_name = Entity(index._table._schema, index._name)
-        else:
-            index_name = Entity(index._name)
-        return (self
-                ._create_context()
-                .literal(statement)
-                .sql(index_name))
+        ctx = self._create_context().literal(statement)
+        if self.database.drop_index_on_table:
+            return (ctx
+                    .sql(Entity(index._name))
+                    .literal(' ON ')
+                    .sql(index._table))
+        elif isinstance(index._table, Table) and index._table._schema:
+            return ctx.sql(Entity(index._table._schema, index._name))
+        return ctx.sql(Entity(index._name))
 
     def drop_index(self, field=None, index=None, safe=True):
         if field is None and index is None:

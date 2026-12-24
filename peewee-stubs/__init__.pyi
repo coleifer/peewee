@@ -851,6 +851,7 @@ class Database(_callable_context_manager):
     quote: str
     server_version: Incomplete
     compound_select_parentheses: Incomplete
+    drop_index_on_table: bool
     for_update: bool
     index_schema_prefix: bool
     index_using_precedes_table: bool
@@ -1103,6 +1104,7 @@ class MySQLDatabase(Database):
     param: str
     quote: str
     compound_select_parentheses: Incomplete
+    drop_index_on_table: bool
     for_update: bool
     index_using_precedes_table: bool
     limit_max: Incomplete
