@@ -28,6 +28,7 @@ from .base import ModelTestCase
 from .base import TestModel
 from .base import get_in_memory_db
 from .base import requires_models
+from .base import requires_mysql
 from .base import requires_pglike
 from .base import requires_postgresql
 from .base import requires_sqlite
@@ -352,6 +353,20 @@ class TestSchemaMigration(ModelTestCase):
     @requires_sqlite
     def test_rename_column_sqlite_legacy(self):
         self.test_rename_column(legacy=True)
+
+    @requires_mysql
+    def test_rename_json_column(self):
+        # MariaDB declares JSON columns with a CHECK that names the column.
+        self.database.execute_sql(
+            'CREATE TABLE json_rename (id INT PRIMARY KEY, data JSON)')
+        try:
+            self.database.execute_sql("INSERT INTO json_rename VALUES "
+                                      "(1, '[1]')")
+            migrate(self.migrator.rename_column('json_rename', 'data', 'doc'))
+            curs = self.database.execute_sql('SELECT doc FROM json_rename')
+            self.assertEqual(curs.fetchall(), (('[1]',),))
+        finally:
+            self.database.execute_sql('DROP TABLE json_rename')
 
     def test_rename_gh380(self, legacy=False):
         kw = {'legacy': legacy} if IS_SQLITE else {}

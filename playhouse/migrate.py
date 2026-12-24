@@ -736,8 +736,19 @@ class MySQLMigrator(SchemaMigrator):
                 .literal(' ')
                 .literal(_set_null(column_def, True)))
 
+    def _supports_rename_column(self):
+        # MySQL 8 and MariaDB 10.5.2. Otherwise the definition is repeated,
+        # which fails if it has a CHECK, as MariaDB's JSON columns do.
+        self.database.connection()  # Populates server_version.
+        version = self.database.server_version
+        return version >= (10, 5, 2) or (8,) <= version < (10,)
+
     @operation
     def rename_column(self, table, old_name, new_name):
+        if self._supports_rename_column():
+            return super(MySQLMigrator, self).rename_column(
+                table, old_name, new_name)
+
         fk_objects = dict(
             (fk.column, fk)
             for fk in self.database.get_foreign_keys(table, self.schema))
