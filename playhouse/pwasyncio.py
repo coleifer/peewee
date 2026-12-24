@@ -276,6 +276,11 @@ class AsyncDatabaseMixin(object):
         conn = self._state.conn
         if conn is None or conn.stale():
             if conn is not None:
+                if self.in_transaction():
+                    # The transaction died with the connection. On a new one
+                    # the rest of the block would run in autocommit.
+                    raise InterfaceError('Connection lost while a transaction '
+                                         'was open.')
                 # Releasing a dead conn can raise from deep in the driver
                 # (e.g. asyncpg's detached pool proxy).
                 try:
@@ -286,6 +291,11 @@ class AsyncDatabaseMixin(object):
             conn = await self._acquire_conn_async()
             self._state.set_connection(conn)
         return conn
+
+    def begin(self, *args, **kwargs):
+        if not self.is_closed():
+            self.connect()  # Replace a dead connection, cursor() does not.
+        return super(AsyncDatabaseMixin, self).begin(*args, **kwargs)
 
     def close(self):
         return await_(self.aclose())

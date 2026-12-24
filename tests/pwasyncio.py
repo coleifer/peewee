@@ -2072,6 +2072,35 @@ class IntegrationTests(object):
         # Count from another task, and so from another connection.
         await asyncio.create_task(self.assertCount(5))
 
+    async def test_connection_lost_in_atomic(self):
+        if self.driver == 'sqlite':
+            self.skipTest('requires a server')
+
+        async def lose_connection():
+            conn = self.db._state.conn.conn
+            if self.driver == 'postgresql':
+                conn.terminate()
+            else:
+                conn.close()
+
+        async with self.db:
+            # The rest of the block must not run on a new connection.
+            with self.assertRaises(InterfaceError):
+                async with self.db.atomic():
+                    await self.create_record()
+                    await lose_connection()
+                    await self.create_record()
+
+            # The next transaction gets a new connection.
+            async with self.db.atomic():
+                await self.create_record()
+
+            await lose_connection()
+            async with self.db.atomic():
+                await self.create_record()
+
+        await self.assertCount(2)
+
     async def test_iterate_sequential(self):
         await self.seed(20)
         query = (TestModel.select()
