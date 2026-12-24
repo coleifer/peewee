@@ -9236,11 +9236,17 @@ class ModelCursorWrapper(BaseModelCursorWrapper):
             if src not in set_keys and dest not in set_keys and is_outer:
                 continue
 
+            # The id to copy to the fk, if the query selected it.
+            rel_id = None
+            if is_fk and isinstance(joined_instance, Model):
+                rel_field = instance._meta.fields[attr].rel_field
+                rel_id = joined_instance.__data__.get(rel_field.name)
+
             if is_dict:
                 instance[attr] = joined_instance
-            elif is_fk and joined_instance is None:
-                # None in __rel__ marks a verified-absent row, fk id intact.
-                instance.__rel__[attr] = None
+            elif is_fk and rel_id is None:
+                # Leave the fk alone. None in __rel__ marks an absent row.
+                instance.__rel__[attr] = joined_instance
             else:
                 setattr(instance, attr, joined_instance)
 

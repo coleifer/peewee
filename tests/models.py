@@ -999,6 +999,21 @@ class TestModelAPIs(ModelTestCase):
             self.assertEqual(tweet.user_id, huey.id)
             self.assertIsNone(tweet.user)
 
+    @requires_models(User, Tweet)
+    def test_join_key_not_selected(self):
+        # There is no User.id to copy to the fk, so save() must not clear it.
+        huey = self.add_user('huey')
+        self.add_tweets(huey, 'meow')
+
+        for columns in ((Tweet,), (Tweet.id, Tweet.content)):
+            tweet = (Tweet
+                     .select(User.username, *columns)
+                     .join(User)
+                     .get())
+            self.assertEqual(tweet.user.username, 'huey')
+            tweet.save()
+            self.assertEqual(Tweet.get().user_id, huey.id)
+
     @requires_models(User, Account)
     def test_join_outer_unselected_null_fk(self):
         Account.create(email='a1')
