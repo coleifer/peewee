@@ -1166,6 +1166,10 @@ class AsyncPgAtomic(_async_transaction_helper, _callable_context_manager):
         self.db = db
         self._begin_args = (args, kwargs)
 
+    def _build_ctx(self):
+        args, kwargs = self._begin_args
+        return type(self)(self.db, *args, **kwargs)
+
     def _begin(self):
         a, k = self._begin_args
         conn = await_(self.db.aconnect())

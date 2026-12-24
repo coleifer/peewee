@@ -2054,6 +2054,32 @@ class IntegrationTests(object):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['avg_val'], 95.0)
 
+    async def test_atomic_decorator(self):
+        # Each call has its own transaction.
+        @self.db.atomic()
+        def add(value):
+            TestModel.create(name='x', value=value)
+            if value == 2:
+                raise ValueError(value)
+
+        results = await asyncio.gather(
+            *[self.db.run(add, i) for i in (1, 2, 3)],
+            return_exceptions=True)
+        self.assertEqual([type(r) for r in results],
+                         [type(None), ValueError, type(None)])
+
+        # Nested calls use a savepoint.
+        @self.db.atomic()
+        def nested(n):
+            TestModel.create(name='x', value=n)
+            if n > 10:
+                nested(n - 1)
+        await self.db.run(nested, 12)
+
+        query = TestModel.select().order_by(TestModel.value)
+        self.assertEqual([obj.value for obj in await self.db.list(query)],
+                         [1, 3, 10, 11, 12])
+
     async def test_iterate_early_break_then_atomic(self):
         await self.seed(3)
         async with self.db:
