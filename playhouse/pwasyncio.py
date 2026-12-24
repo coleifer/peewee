@@ -1224,7 +1224,7 @@ class AsyncPostgresqlDatabase(AsyncDatabaseMixin, PostgresqlDatabase):
 
     def init(self, database, **kwargs):
         # asyncpg has no psycopg-style isolation-level constants, keep the
-        # raw value and apply it per-connection in register_adapters().
+        # raw value and apply it in _create_pool_async().
         self._async_isolation_level = kwargs.pop('isolation_level', None)
         super(AsyncPostgresqlDatabase, self).init(database, **kwargs)
 
@@ -1251,11 +1251,6 @@ class AsyncPostgresqlDatabase(AsyncDatabaseMixin, PostgresqlDatabase):
             'jsonb', encoder=encode_jsonb, decoder=decode_jsonb,
             schema='pg_catalog', format='binary')
 
-        if self._async_isolation_level:
-            await conn.execute(
-                'SET SESSION CHARACTERISTICS AS TRANSACTION '
-                'ISOLATION LEVEL %s' % self._async_isolation_level)
-
     async def _create_pool_async(self):
         if asyncpg is None:
             raise ImproperlyConfigured('asyncpg is not installed')
@@ -1267,6 +1262,12 @@ class AsyncPostgresqlDatabase(AsyncDatabaseMixin, PostgresqlDatabase):
         params = dict(self.connect_params)
         # Per-connection establish timeout (asyncpg's default is 60s).
         params.setdefault('timeout', self._acquire_timeout)
+        if self._async_isolation_level:
+            # Asyncpg issues RESET ALL when releasing a connection, which only
+            # preserves settings made at connect.
+            params['server_settings'] = dict(
+                params.get('server_settings') or {},
+                default_transaction_isolation=self._async_isolation_level)
         return await asyncpg.create_pool(
             min_size=self._pool_min_size,
             max_size=self._pool_size,

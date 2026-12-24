@@ -2470,6 +2470,22 @@ class TestPostgresqlIntegration(IntegrationTests, unittest.IsolatedAsyncioTestCa
         curs = await self.db.aexecute_sql('select %s', ('test',))
         self.assertEqual(curs.fetchone()[0], 'test')
 
+    async def test_isolation_level(self):
+        db = AsyncPostgresqlDatabase(
+            'peewee_test', pool_size=1, isolation_level='SERIALIZABLE',
+            server_settings={'application_name': 'pw'}, **PSQL_PARAMS)
+        try:
+            # The level must survive the connection being released.
+            for _ in range(2):
+                async with db:
+                    curs = await db.aexecute_sql(
+                        "select current_setting('transaction_isolation'), "
+                        "current_setting('application_name')")
+                    self.assertEqual(tuple(curs.fetchone()),
+                                     ('serializable', 'pw'))
+        finally:
+            await db.close_pool()
+
     async def test_binary_fields(self):
         class Bin(self.db.Model):
             data = BlobField()
