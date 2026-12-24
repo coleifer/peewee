@@ -283,7 +283,7 @@ def resolve_multimodel_query(query, key='_model_identifier'):
         for row in query.dicts().iterator():
             identifier = row.pop(key)
             model = mapping[identifier]
-            yield model(**row)
+            yield model(__no_default__=True, **row)
 
     return wrapped_iterator()
 

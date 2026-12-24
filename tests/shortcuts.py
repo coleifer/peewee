@@ -830,9 +830,24 @@ class MMC(TestModel):
     value = IntegerField()
     misc = TextField(null=True)
 
+class MMD(TestModel):
+    key = TextField()
+    value = IntegerField(default=0)
+
 
 class TestResolveMultiModelQuery(ModelTestCase):
-    requires = [MMA, MMB, MMC]
+    requires = [MMA, MMB, MMC, MMD]
+
+    def test_unselected_defaults(self):
+        # A default for a column that was not selected must not be saved.
+        MMD.create(key='k1', value=5)
+        query = MMD.select(MMD.id, MMD.key) | MMB.select(MMB.id, MMB.key)
+        obj, = resolve_multimodel_query(query)
+        obj.key = 'k2'
+        obj.save()
+
+        obj = MMD.get()
+        self.assertEqual((obj.key, obj.value), ('k2', 5))
 
     def test_resolve_multimodel_query(self):
         MMA.insert_many([('k0', 0), ('k1', 1)]).execute()
