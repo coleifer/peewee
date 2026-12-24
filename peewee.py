@@ -3998,7 +3998,16 @@ class Database(_callable_context_manager):
             txn = self.pop_transaction()
         except IndexError:
             return False
-        txn.commit(begin=self.in_transaction())
+        begin = self.in_transaction()
+        try:
+            txn.commit(begin=begin)
+        except Exception:
+            # Sqlite leaves the transaction open.
+            try:
+                txn.rollback(begin=begin)
+            except Exception:
+                pass
+            raise
         return True
 
     def session_rollback(self):

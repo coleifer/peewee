@@ -6,6 +6,7 @@ Most test cases use the Register model (a single IntegerField) from
 base_models, via BaseTransactionTestCase.
 """
 import threading
+from unittest import mock
 
 from peewee import *
 
@@ -648,6 +649,18 @@ class TestSession(BaseTransactionTestCase):
 
         db.session_commit()
         self.assertRegister([])
+
+    def test_session_commit_error(self):
+        # The transaction must not be left open.
+        db.session_start()
+        self._save(1)
+        with mock.patch.object(db, 'commit', side_effect=IntegrityError):
+            self.assertRaises(IntegrityError, db.session_commit)
+        self.assertFalse(db.in_transaction())
+
+        with db.atomic():
+            self._save(2)
+        self.assertRegister([2])
 
     def test_session_commit(self):
         db.session_start()
