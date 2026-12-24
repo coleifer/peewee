@@ -111,7 +111,8 @@ def update_model_from_dict(instance, data, ignore_unknown=False):
         elif key in backrefs:
             field = backrefs[key]
             is_backref = True
-        elif ignore_unknown:
+        elif ignore_unknown and key not in meta.manytomany:
+            # Assigning to a many-to-many would write to the database.
             setattr(instance, key, value)
             continue
         else:

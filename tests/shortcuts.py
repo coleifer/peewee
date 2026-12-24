@@ -596,6 +596,20 @@ class TestDictToModel(ModelTestCase):
             self.assertEqual(node.__data__['parent'], 1)
             self.assertEqual(node.children, [])
 
+    @requires_models(Owner, Label, Gallery, GalleryLabel)
+    def test_update_manytomany(self):
+        # Assigning to a many-to-many writes to the database, so it is refused.
+        gallery = Gallery.create(name='g', owner=Owner.create(name='o'))
+        label = Label.create(label='l')
+        gallery.labels.add(label)
+
+        for ignore_unknown in (False, True):
+            self.assertRaises(AttributeError, update_model_from_dict, gallery,
+                              {'labels': []}, ignore_unknown)
+            self.assertRaises(AttributeError, update_model_from_dict, label,
+                              {'galleries': []}, ignore_unknown)
+        self.assertEqual([l.label for l in gallery.labels], ['l'])
+
     def test_update_unloaded_foreign_key(self):
         # The nested dict updates the linked user, whether or not it is loaded.
         Tweet.create(user=self.user, content='t1')

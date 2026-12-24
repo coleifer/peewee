@@ -97,7 +97,8 @@ Model Serialization
    :param Model instance: The model instance to update.
    :param dict data: A dictionary of data. Foreign keys can be included as nested dictionaries, and back-references as lists of dictionaries.
    :param bool ignore_unknown: Allow keys that do not correspond to any
-       field on the model.
+       field on the model. Many-to-many fields are never allowed, as assigning
+       to one writes to the database.
 
 
 Compound Query Resolution
