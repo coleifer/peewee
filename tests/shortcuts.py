@@ -588,6 +588,17 @@ class TestDictToModel(ModelTestCase):
         self.assertEqual(inst.username, 'peewee')
         self.assertEqual(inst.id, self.user.id)
 
+    def test_update_unloaded_foreign_key(self):
+        # The nested dict updates the linked user, whether or not it is loaded.
+        Tweet.create(user=self.user, content='t1')
+        for query in (Tweet.select(), Tweet.select(Tweet, User).join(User)):
+            tweet = query.get()
+            with self.assertQueryCount(0):
+                update_model_from_dict(tweet, {'user': {'username': 'new'}})
+                self.assertEqual(tweet.user_id, self.user.id)
+                self.assertEqual(tweet.user.id, self.user.id)
+                self.assertEqual(tweet.user.username, 'new')
+
     def test_update_model_from_dict(self):
         data = {'content': 'tweet', 'user': {'username': 'zaizee'}}
         with self.assertQueryCount(0):

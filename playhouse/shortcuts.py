@@ -123,7 +123,13 @@ def update_model_from_dict(instance, data, ignore_unknown=False):
         if not is_backref and is_foreign_key and isinstance(value, dict):
             rel_instance = instance.__rel__.get(field.name)
             if rel_instance is None:
-                rel_instance = field.rel_model()
+                rel_id = instance.__data__.get(field.name)
+                if rel_id is None:
+                    rel_instance = field.rel_model()
+                else:
+                    # The related row exists but is not loaded, keep its id.
+                    rel_instance = field.rel_model(__no_default__=True)
+                    setattr(rel_instance, field.rel_field.name, rel_id)
             setattr(
                 instance,
                 field.name,
