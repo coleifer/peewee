@@ -134,10 +134,10 @@ def update_model_from_dict(instance, data, ignore_unknown=False):
                 instance,
                 field.name,
                 update_model_from_dict(rel_instance, value, ignore_unknown))
-        elif is_backref and isinstance(value, (list, tuple)):
+        elif is_backref:
             instances = [
                 dict_to_model(field.model, row_data, ignore_unknown)
-                for row_data in value]
+                for row_data in value or ()]
             for rel_instance in instances:
                 setattr(rel_instance, field.name, instance)
             setattr(instance, field.backref, instances)

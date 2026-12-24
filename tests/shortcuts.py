@@ -588,6 +588,14 @@ class TestDictToModel(ModelTestCase):
         self.assertEqual(inst.username, 'peewee')
         self.assertEqual(inst.id, self.user.id)
 
+    def test_update_null_backref(self):
+        # Must not be mistaken for the parent, which is the same foreign-key.
+        node = Node(id=2, parent=1)
+        for value in (None, []):
+            update_model_from_dict(node, {'children': value})
+            self.assertEqual(node.__data__['parent'], 1)
+            self.assertEqual(node.children, [])
+
     def test_update_unloaded_foreign_key(self):
         # The nested dict updates the linked user, whether or not it is loaded.
         Tweet.create(user=self.user, content='t1')
