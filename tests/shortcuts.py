@@ -882,6 +882,9 @@ class TSBase(Model):
 class TSReg(TSBase):
     key = TextField()
 
+class TSTable(TSBase):
+    key = TextField()
+
 class TestThreadSafeDatabaseMetadata(BaseTestCase):
     def setUp(self):
         super(TestThreadSafeDatabaseMetadata, self).setUp()
@@ -919,6 +922,43 @@ class TestThreadSafeDatabaseMetadata(BaseTestCase):
 
         # In the main thread the original database has not been altered.
         self.assertEqual(M._meta.database, ts_database)
+
+    def test_schema_manager_database(self):
+        primary, replica = get_in_memory_db(), get_in_memory_db()
+        for database in (primary, replica):
+            with database.bind_ctx([TSTable]):
+                TSTable.create_table()
+
+        def bind_replica():
+            replica.bind([TSTable])
+            self.assertTrue(TSTable._schema.database is replica)
+
+        with primary.bind_ctx([TSTable]):
+            t = threading.Thread(target=bind_replica)
+            t.start() ; t.join()
+
+            # Only the table in the main thread's database is dropped.
+            TSTable.drop_table()
+
+        self.assertEqual(primary.get_tables(), [])
+        self.assertEqual(replica.get_tables(), ['tstable'])
+
+    def test_table_changes(self):
+        def assertTable(expected):
+            sql, _ = TSTable.select(TSTable.key).sql()
+            self.assertEqual(sql, 'SELECT "t1"."key" FROM %s AS "t1"' %
+                             expected)
+
+        assertTable('"tstable"')
+        try:
+            TSTable._meta.schema = 'main'
+            assertTable('"main"."tstable"')
+            TSTable._meta.set_table_name('foo')
+            assertTable('"main"."foo"')
+        finally:
+            TSTable._meta.schema = None
+            TSTable._meta.set_table_name('tstable')
+        assertTable('"tstable"')
 
     def test_preserve_original_db(self):
         outputs = []

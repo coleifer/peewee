@@ -7542,7 +7542,7 @@ class Metadata(object):
 
     def set_database(self, database):
         self.database = database
-        self.model._schema.database = database
+        self.model._schema.database = None  # Use the model's database.
         del self.table
 
         # Apply any hooks that have been registered. If we have an
