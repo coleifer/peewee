@@ -1175,11 +1175,6 @@ API Reference
 
    Inherits from :class:`AsyncDatabaseMixin` and :class:`PostgresqlDatabase`.
 
-   .. note::
-      :meth:`Model.bulk_update` is not supported with asyncpg: the CASE
-      expression's untyped parameters are resolved as ``text`` by the
-      server, which fails for non-text columns.
-
 .. class:: AsyncMySQLDatabase(database, **kwargs)
 
    Async MySQL / MariaDB database implementation.

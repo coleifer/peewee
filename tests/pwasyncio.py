@@ -999,9 +999,6 @@ class IntegrationTests(object):
         q = AUser.select().where(AUser.username.startswith('b'))
         self.assertEqual(await self.db.count(q), 5)
 
-        if self.driver == 'postgresql':
-            return  # bulk_update incompatible with asyncpg (documented).
-
         objs = await self.db.list(q.order_by(AUser.username))
         for o in objs:
             o.username += 'x'
@@ -1604,10 +1601,6 @@ class IntegrationTests(object):
         await self.assertCount(100)
 
     async def test_bulk_update(self):
-        if self.driver == 'postgresql':
-            self.skipTest('bulk_update incompatible with asyncpg')
-            return
-
         accum = [await self.db.run(TestModel.create, name=f'b{i}', value=i)
                  for i in range(5)]
         for tm in accum:

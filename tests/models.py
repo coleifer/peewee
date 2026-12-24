@@ -7107,7 +7107,6 @@ class NDF(TestModel):
 class TestBulkUpdateAllNull(ModelTestCase):
     requires = [NDF]
 
-    @skip_unless(IS_SQLITE or IS_MYSQL, 'postgres cannot do this properly')
     def test_bulk_update_all_null(self):
         n1 = NDF.create(key='n1', date=datetime.datetime(2021, 1, 1))
         n2 = NDF.create(key='n2', date=datetime.datetime(2021, 1, 2))
@@ -7116,6 +7115,23 @@ class TestBulkUpdateAllNull(ModelTestCase):
 
         query = NDF.select().order_by(NDF.key).tuples()
         self.assertEqual([r for r in query], [('n1', None), ('n2', None)])
+
+
+class BUT(TestModel):
+    uid = UUIDField(null=True)
+    data = JSONField(null=True)
+
+class TestBulkUpdateTyped(ModelTestCase):
+    requires = [BUT]
+
+    def test_bulk_update_typed(self):
+        # Postgres would treat the values as text.
+        b1, b2 = BUT.create(), BUT.create()
+        b1.uid, b1.data = uuid.uuid4(), {'k': [1, None]}
+        BUT.bulk_update([b1, b2], [BUT.uid, BUT.data])
+
+        query = BUT.select(BUT.uid, BUT.data).order_by(BUT.id).tuples()
+        self.assertEqual(list(query), [(b1.uid, b1.data), (None, None)])
 
 
 class IMC(TestModel):

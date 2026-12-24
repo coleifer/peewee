@@ -442,11 +442,9 @@ class JSONField(FieldDatabaseHook, Field):
     def _db_hook(self, database):
         if database is None or not hasattr(database, '_adapter'):
             self.json_type = Json
-            self.cast_json_case = True
         else:
             self.json_type = getattr(database._adapter,
                                      self._adapter_json_type)
-            self.cast_json_case = database._adapter.cast_json_case
 
         if self._dumps:
             dumps = self._dumps
@@ -461,13 +459,6 @@ class JSONField(FieldDatabaseHook, Field):
         return self.json_type(value)
 
     def to_value(self, value):
-        return self.db_value(value)
-
-    def case_value(self, value):
-        # CASE WHEN id = 123 THEN x.json_data fails because the expression is
-        # untyped, so we need an explicit cast with psycopg2.
-        if self.cast_json_case:
-            return Cast(self.json_type(value), self._json_datatype)
         return self.db_value(value)
 
     def __getitem__(self, value):

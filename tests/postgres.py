@@ -66,6 +66,9 @@ class JsonModelNull(TestModel):
 class BJson(TestModel):
     data = BinaryJSONField()
 
+class BJsonNull(TestModel):
+    data = BinaryJSONField(null=True)
+
 class JData(TestModel):
     d1 = BinaryJSONField()
     d2 = BinaryJSONField(index=False)
@@ -767,6 +770,15 @@ class TestBinaryJsonField(BaseBinaryJsonFieldTestCase, ModelTestCase):
             self.assertEqual(BJson.select(lookup).scalar(), 1)
             BJson.update(data=BJson.data[key].set(2)).execute()
             self.assertEqual(BJson.get().data, {key: 2})
+
+    @requires_models(BJsonNull)
+    def test_bulk_update_null(self):
+        # Stores NULL, as save() does, rather than a json null.
+        obj = BJsonNull.create(data={'k': 1})
+        obj.data = None
+        BJsonNull.bulk_update([obj], [BJsonNull.data])
+        query = BJsonNull.select().where(BJsonNull.data.is_null())
+        self.assertEqual(query.count(), 1)
 
     def test_path_key_quoting(self):
         for key in ('a,b', 'a{b', 'a"b', 'a\\b', ' a ', '', 'null'):

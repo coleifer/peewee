@@ -3235,11 +3235,6 @@ class BaseJSONMethods(object):
         raise NotImplementedError
     def cast_type(self, t):
         raise NotImplementedError
-    def cast_for_case(self, field, value):
-        # Overridden by Postgres, which needs CAST(... AS JSONB) so untyped
-        # CASE expressions can assign in to json fields.
-        return None
-
     def set(self, field, keys, value):
         raise NotImplementedError
     def insert(self, field, keys, value):
@@ -3402,9 +3397,6 @@ class PostgresqlJSONMethods(BaseJSONMethods):
 
     def cast_type(self, t):
         return {'int': 'INTEGER', 'float': 'DOUBLE PRECISION'}[t]
-
-    def cast_for_case(self, field, value):
-        return Cast(Value(field._dumps(value)), 'JSONB')
 
     def set(self, field, keys, value):
         # jsonb_set(field, '{path}'::text[], value::jsonb, create_missing=true)
@@ -4618,7 +4610,6 @@ class Psycopg2Adapter(_BasePsycopgAdapter):
         super(Psycopg2Adapter, self).__init__()
         self.json_type = Json_pg2
         self.jsonb_type = Json_pg2
-        self.cast_json_case = True
 
     def check_driver(self):
         if psycopg2 is None:
@@ -4674,7 +4665,6 @@ class Psycopg3Adapter(_BasePsycopgAdapter):
         super(Psycopg3Adapter, self).__init__()
         self.json_type = Json_pg3
         self.jsonb_type = Jsonb_pg3
-        self.cast_json_case = False
 
     def check_driver(self):
         if psycopg is None:
@@ -5671,10 +5661,6 @@ class Field(ColumnBase):
     def to_value(self, value):
         return Value(value, self.db_value, unpack=False)
 
-    def case_value(self, value):
-        # A CASE branch param is untyped on postgres, JSON fields cast it.
-        return self.to_value(value)
-
     def get_sort_key(self, ctx):
         return self._sort_key
 
@@ -6520,14 +6506,6 @@ class JSONField(FieldDatabaseHook, Field):
         if value is None or isinstance(value, Node):
             return value
         return self.db_value(value)
-
-    def case_value(self, value):
-        if self._helper is not None and value is not None and \
-                not isinstance(value, Node):
-            cast = self._helper.cast_for_case(self, value)
-            if cast is not None:
-                return cast
-        return self.to_value(value)
 
     def __getitem__(self, key):
         return JSONPath(self, (key,))
@@ -7891,9 +7869,10 @@ class Model(Node, metaclass=ModelBase):
                 for model in batch:
                     value = getattr(model, attr)
                     if not isinstance(value, Node):
-                        value = field.case_value(value)
+                        value = field.to_value(value)
                     accum.append((pk.to_value(model._pk), value))
-                update[field] = Case(pk, accum)
+                # Postgres gets the type from the ELSE, which is never used.
+                update[field] = Case(pk, accum, field)
 
             n += cls.update(update).where(pk.in_(id_list)).execute()
         return n
