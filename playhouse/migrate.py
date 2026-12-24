@@ -773,12 +773,12 @@ class MySQLMigrator(SchemaMigrator):
         if cast is not None:
             raise ValueError('alter_column_type() does not support cast with '
                              'MySQL.')
+        field = field.clone()
+        field.column_name = column
         ctx = self.make_context()
         return (self
                 ._alter_table(ctx, table)
                 .literal(' MODIFY ')
-                .sql(Entity(column))
-                .literal(' ')
                 .sql(field.ddl(ctx)))
 
     @operation
@@ -1050,10 +1050,11 @@ class SqliteMigrator(SchemaMigrator):
         if cast is not None:
             raise ValueError('alter_column_type() does not support cast with '
                              'Sqlite.')
+        field = field.clone()
+        field.column_name = column
         ctx = self.make_context()
         def _alter_column_type(column_name, column_def):
-            node_list = field.ddl(ctx)
-            sql, _ = ctx.sql(Entity(column)).sql(node_list).query()
+            sql, _ = ctx.sql(field.ddl(ctx)).query()
             return sql
         return self._update_column(table, column, _alter_column_type)
 

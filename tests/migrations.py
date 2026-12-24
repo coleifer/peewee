@@ -863,6 +863,19 @@ class TestSchemaMigration(ModelTestCase):
         ])
 
     @skip_if(IS_CRDB, 'crdb is still finnicky about changing types.')
+    def test_alter_column_type_model_field(self):
+        # A field that belongs to a model, whose column has another name.
+        class NewPerson(TestModel):
+            first = TextField(column_name='fname', null=True)
+
+        migrate(self.migrator.alter_column_type('person', 'first_name',
+                                                NewPerson.first))
+        _, column, _, _ = self.database.get_columns('person')
+        self.assertEqual((column.name, column.data_type.lower()),
+                         ('first_name', 'text'))
+        self.assertEqual(NewPerson.first.column_name, 'fname')
+
+    @skip_if(IS_CRDB, 'crdb is still finnicky about changing types.')
     def test_alter_column_type(self):
         # Convert varchar to text.
         field = TextField()
