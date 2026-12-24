@@ -2,6 +2,7 @@ import operator
 
 from peewee import *
 from peewee import Expression
+from peewee import Negated
 from playhouse.fields import PickleField
 try:
     from playhouse.cysqlite_ext import CySqliteDatabase as _SqliteDatabase
@@ -70,7 +71,7 @@ class KeyValue(object):
         return query
 
     def convert_expression(self, expr):
-        if not isinstance(expr, Expression):
+        if not isinstance(expr, (Expression, Negated)):
             return (self.key == expr), True
         return expr, False
 
@@ -106,7 +107,7 @@ class KeyValue(object):
          .execute())
 
     def __setitem__(self, expr, value):
-        if isinstance(expr, Expression):
+        if isinstance(expr, (Expression, Negated)):
             self.model.update(value=value).where(expr).execute()
         else:
             self.upsert(expr, value)
@@ -161,16 +162,24 @@ class KeyValue(object):
             return default
 
     def pop(self, key, default=Sentinel):
-        with self._database.atomic():
-            try:
-                result = self[key]
-            except KeyError:
-                if default is Sentinel:
-                    raise
-                return default
-            del self[key]
+        expr, is_single = self.convert_expression(key)
+        query = self.query(self.key, self.value).where(expr)
+        if self._database.for_update:
+            query = query.for_update()
 
-        return result
+        with self._database.atomic():
+            rows = list(query)
+            # Delete by key, as more matching rows may have been added.
+            for keys in chunked([key for key, _ in rows], 1000):
+                self.model.delete().where(self.key.in_(keys)).execute()
+
+        if not is_single:
+            return [value for _, value in rows]
+        elif rows:
+            return rows[0][1]
+        elif default is Sentinel:
+            raise KeyError(key)
+        return default
 
     def clear(self):
         self.model.delete().execute()

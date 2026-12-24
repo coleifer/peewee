@@ -115,6 +115,34 @@ class TestKeyValue(DatabaseTestCase):
             'k3': 99,
             'k10': 99})
 
+    def test_negated_expression(self):
+        KV = self.create_kv(key_field=IntegerField(primary_key=True))
+        KV.update({0: 'a', 1: 'b', 5: 'c', 9: 'd'})
+
+        expr = ~(KV.key > 5)
+        self.assertTrue(expr in KV)
+        self.assertEqual(sorted(KV[expr]), ['a', 'b', 'c'])
+
+        KV[expr] = 'x'
+        self.assertEqual(sorted(KV), [(0, 'x'), (1, 'x'), (5, 'x'), (9, 'd')])
+        del KV[expr]
+        self.assertEqual(list(KV), [(9, 'd')])
+
+    def test_pop_expression(self):
+        KV = self.create_kv(ordered=True)
+        KV.update({'a1': 1, 'a2': 2, 'b1': 3})
+        self.assertEqual(KV.pop(KV.key.startswith('x')), [])
+
+        # Simulate a row being added after the matching rows are read.
+        delete = KV.model.delete
+        def add_and_delete():
+            KV['a3'] = 4
+            return delete()
+        KV.model.delete = add_and_delete
+
+        self.assertEqual(KV.pop(KV.key.startswith('a')), [1, 2])
+        self.assertEqual(list(KV), [('a3', 4), ('b1', 3)])
+
     def test_integer_keys(self):
         KV = self.create_kv(key_field=IntegerField(primary_key=True),
                             ordered=True)
