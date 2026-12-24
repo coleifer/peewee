@@ -5918,7 +5918,7 @@ class BitField(BitwiseMixin, BigIntegerField):
         else:
             self.__current_flag = value << 1
 
-        class FlagDescriptor(ColumnBase):
+        class FlagDescriptor(ModelDescriptor, ColumnBase):
             def __init__(self, field, value):
                 self._field = field
                 self._value = value
@@ -5929,7 +5929,9 @@ class BitField(BitwiseMixin, BigIntegerField):
                 return self._field.bin_or(self._value)
             def __get__(self, instance, instance_type=None):
                 if instance is None:
-                    return self
+                    # Subclasses and aliases have their own copy of the field.
+                    field = getattr(instance_type, self._field.name)
+                    return FlagDescriptor(field, self._value)
                 value = getattr(instance, self._field.name) or 0
                 return (value & self._value) != 0
             def __set__(self, instance, is_set):
@@ -8191,13 +8193,12 @@ class ModelAlias(Node):
         # implementing the descriptor protocol (on the model being aliased),
         # will not work correctly when we use getattr(). So we explicitly pass
         # the model alias to the descriptor's getter.
-        for b in (self.model,) + self.model.__bases__:
-            try:
+        for b in self.model.__mro__:
+            if attr in b.__dict__:
                 obj = b.__dict__[attr]
                 if isinstance(obj, ModelDescriptor):
                     return obj.__get__(None, self)
-            except KeyError:
-                continue
+                break
 
         model_attr = getattr(self.model, attr)
         if isinstance(model_attr, Field):

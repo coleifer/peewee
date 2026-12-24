@@ -38,6 +38,12 @@ class Person(TestModel):
 class SubPerson(Person):
     pass
 
+class SubSubPerson(SubPerson):
+    pass
+
+class PlainPerson(Person):
+    full_name = TextField()
+
 
 class TestHybridProperties(ModelTestCase):
     requires = [Interval, Person]
@@ -120,6 +126,17 @@ class TestHybridProperties(ModelTestCase):
             'SELECT (("t1"."first" || ?) || "t1"."last") '
             'FROM "sub_person" AS "t1" WHERE ("t1"."last" = ?)'), [' ', 'cat'])
         self.assertEqual(query.tuples()[0], ('huey cat',))
+
+    def test_hybrid_distant_subclass_model_alias(self):
+        SA = SubSubPerson.alias('sa')
+        self.assertSQL(SA.select(SA.full_name), (
+            'SELECT (("sa"."first" || ?) || "sa"."last") '
+            'FROM "sub_sub_person" AS "sa"'), [' '])
+
+        # The subclass replaced the hybrid with a regular field.
+        PA = PlainPerson.alias('pa')
+        self.assertSQL(PA.select(PA.full_name), (
+            'SELECT "pa"."full_name" FROM "plain_person" AS "pa"'), [])
 
 
 class Order(TestModel):

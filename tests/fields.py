@@ -1354,6 +1354,22 @@ class TestBitFields(ModelTestCase):
         query = Bits.select().where(Bits.is_sticky & ~Bits.is_favorite)
         self.assertEqual([x.id for x in query], [b1.id])
 
+    def test_bit_field_flag_source(self):
+        # Flags use the table of the subclass or alias they are accessed from.
+        class SubBits(Bits): pass
+
+        self.assertSQL(SubBits.select(SubBits.id).where(SubBits.is_sticky), (
+            'SELECT "t1"."id" FROM "sub_bits" AS "t1" '
+            'WHERE (("t1"."flags" & ?) != ?)'), [1, 0])
+        self.assertSQL(SubBits.update(flags=SubBits.is_sticky.set()), (
+            'UPDATE "sub_bits" SET "flags" = ("sub_bits"."flags" | ?)'), [1])
+
+        for M, table in ((Bits, 'bits'), (SubBits, 'sub_bits')):
+            BA = M.alias('ba')
+            self.assertSQL(BA.select(BA.id).where(BA.is_favorite), (
+                'SELECT "ba"."id" FROM "%s" AS "ba" '
+                'WHERE (("ba"."flags" & ?) != ?)' % table), [2, 0])
+
     def test_bit_field_name(self):
         def assertBits(bf, expected):
             self.assertEqual(
