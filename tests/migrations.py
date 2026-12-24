@@ -1040,6 +1040,29 @@ class TestSchemaMigration(ModelTestCase):
             db.execute_sql('DROP TABLE IF EXISTS "sp"')
 
     @requires_sqlite
+    def test_rebuild_used_by_view_and_trigger(self):
+        db = self.database
+        for sql in (
+                'CREATE TABLE "vt" ("id" INTEGER PRIMARY KEY, "a" TEXT)',
+                'CREATE TABLE "vo" ("id" INTEGER PRIMARY KEY)',
+                'CREATE VIEW "vv" AS SELECT "a" FROM "vt"',
+                'CREATE TRIGGER "vtr" AFTER INSERT ON "vo" BEGIN '
+                'INSERT INTO "vt" ("id") VALUES (NEW."id"); END'):
+            db.execute_sql(sql)
+        try:
+            migrate(self.migrator.add_column_default('vt', 'a', 'x'))
+            self.assertEqual(db.pragma('legacy_alter_table'), 0)
+
+            # The view and trigger both still work.
+            db.execute_sql('INSERT INTO "vo" ("id") VALUES (1)')
+            curs = db.execute_sql('SELECT "a" FROM "vv"')
+            self.assertEqual(curs.fetchall(), [('x',)])
+        finally:
+            db.execute_sql('DROP VIEW IF EXISTS "vv"')
+            for table in ('vo', 'vt', 'vt__tmp__'):
+                db.execute_sql('DROP TABLE IF EXISTS "%s"' % table)
+
+    @requires_sqlite
     def test_rebuild_preserves_definitions(self):
         db = self.database
         db.execute_sql('DROP TABLE IF EXISTS "pd"')
@@ -1171,6 +1194,7 @@ class TestSchemaMigration(ModelTestCase):
             # Get the triggers, which are dropped along with the table.
             ('select sql from sqlite_master '
              'where type=? and LOWER(tbl_name)=?', ['trigger', 'index_model']),
+            ('PRAGMA legacy_alter_table', None),
 
             # Drop any temporary table, if it exists.
             ('DROP TABLE IF EXISTS "index_model__tmp__"', []),
@@ -1192,7 +1216,9 @@ class TestSchemaMigration(ModelTestCase):
             ('DROP TABLE "index_model"', []),
 
             # Rename the temporary table, replacing the original.
+            ('PRAGMA legacy_alter_table = 1', []),
             ('ALTER TABLE "index_model__tmp__" RENAME TO "index_model"', []),
+            ('PRAGMA legacy_alter_table = 0', []),
 
             # Re-create the indexes.
             ('CREATE UNIQUE INDEX "index_model_data" '
@@ -1229,6 +1255,7 @@ class TestSchemaMigration(ModelTestCase):
             #('PRAGMA "main".foreign_key_list("page")', None),
             ('select sql from sqlite_master '
              'where type=? and LOWER(tbl_name)=?', ['trigger', 'page']),
+            ('PRAGMA legacy_alter_table', None),
 
             # Clear out a temp table and create it w/o the user_id FK.
             ('DROP TABLE IF EXISTS "page__tmp__"', []),
@@ -1240,7 +1267,9 @@ class TestSchemaMigration(ModelTestCase):
             ('INSERT INTO "page__tmp__" ("id", "name") '
              'SELECT "id", "name" FROM "page"', []),
             ('DROP TABLE "page"', []),
+            ('PRAGMA legacy_alter_table = 1', []),
             ('ALTER TABLE "page__tmp__" RENAME TO "page"', []),
+            ('PRAGMA legacy_alter_table = 0', []),
             ('CREATE UNIQUE INDEX "page_name" ON "page" ("name")', []),
 
             # Add new foreign-key field with appropriate constraint.

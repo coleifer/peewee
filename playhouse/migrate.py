@@ -917,11 +917,15 @@ class SqliteMigrator(SchemaMigrator):
             Entity(table)))
         drop_original = NodeList([SQL('DROP TABLE'), Entity(table)])
 
-        # Drop existing table and rename temp table.
+        # Drop existing table and rename temp table. The rename would fail if a
+        # view or trigger uses the table, since it does not exist just then.
+        legacy = self.database.pragma('legacy_alter_table') or 0
         queries += [
             populate_table,
             drop_original,
-            self.rename_table(temp_table, table)]
+            SQL('PRAGMA legacy_alter_table = 1'),
+            self.rename_table(temp_table, table),
+            SQL('PRAGMA legacy_alter_table = %d' % legacy)]
 
         # Re-create user-defined indexes. User-defined indexes will have a
         # non-empty SQL attribute.
