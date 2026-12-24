@@ -1157,6 +1157,9 @@ class AsyncPgAdapter(Psycopg3Adapter):
         self.json_type = Json
         self.jsonb_type = Json
 
+    def get_binary_type(self):
+        return bytes  # Asyncpg does not accept psycopg's Binary.
+
 
 class AsyncPgAtomic(_async_transaction_helper, _callable_context_manager):
     def __init__(self, db, *args, **kwargs):

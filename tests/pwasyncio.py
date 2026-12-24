@@ -8,6 +8,7 @@ import itertools
 import tempfile
 import os
 import unittest
+import uuid
 from unittest.mock import Mock, AsyncMock, MagicMock, patch
 
 from peewee import *
@@ -2468,6 +2469,20 @@ class TestPostgresqlIntegration(IntegrationTests, unittest.IsolatedAsyncioTestCa
 
         curs = await self.db.aexecute_sql('select %s', ('test',))
         self.assertEqual(curs.fetchone()[0], 'test')
+
+    async def test_binary_fields(self):
+        class Bin(self.db.Model):
+            data = BlobField()
+            uid = BinaryUUIDField()
+
+        data, uid = bytes(range(256)), uuid.uuid4()
+        await self.db.acreate_tables([Bin])
+        try:
+            await Bin.acreate(data=data, uid=uid)
+            obj = await Bin.aget(Bin.data == data)
+            self.assertEqual((bytes(obj.data), obj.uid), (data, uid))
+        finally:
+            await self.db.adrop_tables([Bin])
 
     async def test_escaped_percent(self):
         # Unescaped with or without parameters.
