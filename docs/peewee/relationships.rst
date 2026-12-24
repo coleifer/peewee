@@ -1137,7 +1137,8 @@ already fetched. The ``strategy`` argument controls how:
 * ``PREFETCH_TYPE.MATERIALIZE`` reads the parent keys already held in memory and
   sends them as a literal ``IN`` list. This avoids re-running the parent query
   at all, at the cost of one bind parameter per key, so it is bounded by the
-  backend's parameter limit.
+  backend's parameter limit. This is always used when the parent query has a
+  ``LIMIT`` or ``OFFSET``.
 
 Examples:
 

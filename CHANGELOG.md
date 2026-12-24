@@ -12,6 +12,9 @@ https://github.com/coleifer/peewee/releases
 * Better handling of transactions in asyncpg.
 * Fix JSONB update bug when the key being updated doesn't exist.
 * Fix "%" handling in postgres JSON keys.
+* Use `PREFETCH_TYPE.MATERIALIZE` on `with_related()` when the parent query has
+  a limit or offset. This resolves a few edge-cases and eliminates a MySQL
+  special-case.
 
 [View commits](https://github.com/coleifer/peewee/compare/4.5.4...master)
 
