@@ -753,6 +753,11 @@ class TestBinaryJsonField(BaseBinaryJsonFieldTestCase, ModelTestCase):
         # Existing keys get overwritten by the merged value (shallow).
         self.assertEqual(select(BJson.data['b'].update({'x': 9, 'z': 3})),
                          {'a': 1, 'b': {'x': 9, 'z': 3}})
+        # Missing key is created.
+        self.assertEqual(select(BJson.data['c'].update({'y': 2})),
+                         {'a': 1, 'b': {'x': 1}, 'c': {'y': 2}})
+        self.assertEqual(select(BJson.data['b']['l'].update([1])),
+                         {'a': 1, 'b': {'x': 1, 'l': [1]}})
 
     def test_field_append_update(self):
         # Root-level append (when the document is an array).

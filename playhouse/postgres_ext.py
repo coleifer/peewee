@@ -369,7 +369,9 @@ class _JsonLookupBase(_LookupNode):
         # RFC-7396), so this is just a shallow copy using '||'.
         field, parts = self._resolve_root()
         current = JsonPath(field, parts, as_json=True)
-        merged = Expression(current, OP.CONCAT, field._wrap_value(value))
+        value = field._wrap_value(value)
+        # A missing path is NULL, which would set the whole document to NULL.
+        merged = fn.COALESCE(Expression(current, OP.CONCAT, value), value)
         return fn.jsonb_set(field, _path_array(parts), merged, True)
 
     # SQL/JSON path expression operators applied to the value at this lookup.
