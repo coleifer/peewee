@@ -294,6 +294,37 @@ class TestContainerEquality(ModelTestCase):
         self.assertEqual([r.ident for r in q], ['t1', 't2'])
 
 
+class TestPathWriteCompare(ModelTestCase):
+    requires = [JM]
+
+    def test_path_write_compare(self):
+        # Values are stored in the same form however they are written, as
+        # Sqlite and MariaDB compare the text.
+        values = ('Z\xfcrich', 'a"b\\c', '', 1e20, 1e-7, 3, True, None,
+                  [1, 'Z\xfcrich'], {'x': 'Z\xfcrich'})
+        for value in values:
+            JM.delete().execute()
+            JM.create(data={'k': value, 'l': [value]}, ident='create')
+            JM.create(data={'k': 0, 'l': [0]}, ident='set')
+            JM.create(data={'k': 0, 'l': [0]}, ident='replace')
+            JM.create(data={'l': []}, ident='insert')
+
+            k, l = JM.data['k'], JM.data['l']
+            for ident, expr in (
+                    ('set', k.set(value)),
+                    ('replace', k.replace(value)),
+                    ('insert', k.insert(value))):
+                JM.update(data=expr).where(JM.ident == ident).execute()
+            JM.update(data=l.append(value)).where(
+                JM.ident == 'insert').execute()
+
+            if value is not None:
+                self.assertEqual(JM.select().where(k == value).count(), 4)
+            self.assertEqual(JM.select().where(l == [value]).count(), 2)
+            self.assertEqual([obj.data['k'] for obj in JM.select()],
+                             [value] * 4)
+
+
 class TestPercentInKey(ModelTestCase):
     requires = [JM]
 

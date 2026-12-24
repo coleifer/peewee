@@ -3274,15 +3274,11 @@ class SqliteJSONMethods(BaseJSONMethods):
         return wrapper
 
     def _wrap_value(self, field, value):
-        # Wrap a Python value so SQLite stores it as JSON-typed. Containers,
-        # bools and JSON null go through fn.json() so the result is JSON-typed
-        # (otherwise SQLite stores TEXT, or 0/1 for bools). Other scalars are
-        # passed as-is.
-        if value is None:
-            return fn.json(Value('null', converter=False))
-        if isinstance(value, (dict, list, bool)):
-            return fn.json(field._dumps(value))
-        return value
+        # Wrap a Python value so SQLite stores it as JSON-typed, and in the
+        # form that comparisons look for.
+        if isinstance(value, Node):
+            return value
+        return fn.json(field._dumps(value))
 
     def extract(self, field, keys):
         return Expression(field, '->', self._path(keys)) if keys else field
@@ -3494,13 +3490,11 @@ class MySQLJSONMethods(BaseJSONMethods):
         return {'int': 'SIGNED', 'float': 'DOUBLE'}[t]
 
     def _json_value(self, field, value):
-        # Value for JSON_SET, etc. Need to apply wrapping in order to ensure
-        # objects/arrays/null are CAST as JSON and not strings. Bools and
-        # floats also take the dumps form, the driver writes 0/1 and
-        # reformatted floats that break comparisons.
-        if value is None or isinstance(value, (dict, list, bool, float)):
-            return self._as_json(self._contains_value(field, value))
-        return Value(value, converter=False)
+        # Value for JSON_SET, etc. Wrapped so it is stored as JSON, and in the
+        # form that comparisons look for.
+        if isinstance(value, Node):
+            return value
+        return self._as_json(self._contains_value(field, value))
 
     def compare_value(self, field, value):
         # Mark the rhs as json so comparison against extract() works. Raw
