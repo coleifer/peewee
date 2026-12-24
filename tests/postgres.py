@@ -768,6 +768,18 @@ class TestBinaryJsonField(BaseBinaryJsonFieldTestCase, ModelTestCase):
             BJson.update(data=BJson.data[key].set(2)).execute()
             self.assertEqual(BJson.get().data, {key: 2})
 
+    def test_path_key_quoting(self):
+        for key in ('a,b', 'a{b', 'a"b', 'a\\b', ' a ', '', 'null'):
+            BJson.delete().execute()
+            BJson.create(data={key: {'x': 1}})
+            self.assertEqual(BJson.select(BJson.data.path(key)).scalar(),
+                             {'x': 1})
+            # The key exists, so insert is a no-op and update merges.
+            BJson.update(data=BJson.data[key].insert(2)).execute()
+            self.assertEqual(BJson.get().data, {key: {'x': 1}})
+            BJson.update(data=BJson.data[key].update({'y': 2})).execute()
+            self.assertEqual(BJson.get().data, {key: {'x': 1, 'y': 2}})
+
     def test_field_append_update(self):
         # Root-level append (when the document is an array).
         BJson.delete().execute()

@@ -422,7 +422,7 @@ class JsonPath(_JsonLookupBase):
         return (ctx
                 .sql(self.node)
                 .literal('#>' if self._as_json else '#>>')
-                .sql(ValueLiterals('{%s}' % ','.join(map(str, self.parts)))))
+                .sql(_path_array(self.parts)))
 
 
 class JSONField(FieldDatabaseHook, Field):
