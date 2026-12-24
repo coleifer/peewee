@@ -7,6 +7,7 @@ from peewee import Expression
 from peewee import FieldDatabaseHook
 from peewee import Node
 from peewee import NodeList
+from peewee import PostgresqlJSONMethods
 from peewee import Psycopg2Adapter
 from peewee import Psycopg3Adapter
 from peewee import SelectBase
@@ -250,12 +251,7 @@ class HStoreField(IndexedFieldMixin, Field):
         return Expression(self, HCONTAINS_ANY_KEY, AsIs(list(keys)))
 
 
-def _path_array(parts):
-    # Inline a Postgres `text[]` literal from a sequence of path components.
-    # Used by the jsonb_set/jsonb_insert wrappers on JSON lookups and fields.
-    parts = ['"%s"' % str(p).replace('\\', '\\\\').replace('"', '\\"')
-             for p in parts]
-    return SQL("'{%s}'::text[]" % ','.join(parts).replace("'", "''"))
+_path_array = PostgresqlJSONMethods._path_array
 
 
 class _JsonLookupBase(_LookupNode):

@@ -759,6 +759,15 @@ class TestBinaryJsonField(BaseBinaryJsonFieldTestCase, ModelTestCase):
         self.assertEqual(select(BJson.data['b']['l'].update([1])),
                          {'a': 1, 'b': {'x': 1, 'l': [1]}})
 
+    def test_percent_in_key(self):
+        for key in ('100%', '%%', '%s'):
+            BJson.delete().execute()
+            BJson.create(data={key: 1})
+            lookup = BJson.data[key].as_json()
+            self.assertEqual(BJson.select(lookup).scalar(), 1)
+            BJson.update(data=BJson.data[key].set(2)).execute()
+            self.assertEqual(BJson.get().data, {key: 2})
+
     def test_field_append_update(self):
         # Root-level append (when the document is an array).
         BJson.delete().execute()

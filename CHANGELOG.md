@@ -7,6 +7,12 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+* Fix potential for overwriting a model instance's stored FK value when the 
+  related PK isn't selected in a JOIN.
+* Better handling of transactions in asyncpg.
+* Fix JSONB update bug when the key being updated doesn't exist.
+* Fix "%" handling in postgres JSON keys.
+
 [View commits](https://github.com/coleifer/peewee/compare/4.5.4...master)
 
 ## 4.5.4

@@ -734,7 +734,11 @@ class Context(object):
                 return self.sql(value)
 
         if self.state.value_literals:
-            return self.literal(_query_val_transform(value))
+            value = _query_val_transform(value)
+            if self.state.param == '%s':
+                # These drivers format the query, so a literal % is doubled.
+                value = value.replace('%', '%%')
+            return self.literal(value)
 
         self._values.append(value)
         return self.literal(self.state.param or '?') if add_param else self
@@ -3377,12 +3381,14 @@ class PostgresqlJSONMethods(BaseJSONMethods):
             return value
         return jsonb_cls(value, dumps=field._dumps)
 
-    def _path_array(self, keys):
+    @staticmethod
+    def _path_array(keys):
         # Inline the text[] path: psycopg3 binds each occurrence of a key as
         # a distinct parameter, which breaks GROUP BY on a json lookup.
         parts = ['"%s"' % str(k).replace('\\', '\\\\').replace('"', '\\"')
                  for k in keys]
-        return SQL("'{%s}'::text[]" % ','.join(parts).replace("'", "''"))
+        path = ','.join(parts).replace("'", "''").replace('%', '%%')
+        return SQL("'{%s}'::text[]" % path)
 
     def extract(self, field, keys):
         if not keys:

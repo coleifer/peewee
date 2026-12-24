@@ -1058,6 +1058,8 @@ class AsyncPostgresqlConnection(AsyncConnectionWrapper):
         # asyncpg uses $1, $2 positional params instead of %s.
         if params:
             sql = self._translate_placeholders(sql)
+        else:
+            sql = sql.replace('%%', '%')  # Still doubled, like psycopg.
 
         stmt = await self.conn.prepare(sql)
         records = await stmt.fetch(*(params or ()))
@@ -1089,6 +1091,8 @@ class AsyncPostgresqlConnection(AsyncConnectionWrapper):
     async def execute_iter(self, sql, params=None):
         if params:
             sql = self._translate_placeholders(sql)
+        else:
+            sql = sql.replace('%%', '%')
         await self._acquire_lock()
         self._streaming = True
         tr = None

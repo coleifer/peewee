@@ -1337,6 +1337,18 @@ TMPartial.add_index(TMPartial.index(TMPartial.key, unique=True,
 class TestPartialIndexIntegration(ModelTestCase):
     requires = [TMPartial]
 
+    def test_partial_index_percent(self):
+        idx = TMPartial.index(TMPartial.key, unique=True, name='tmp_percent',
+                              where=(TMPartial.key == '100%'))
+        self.database.execute(TMPartial._schema._create_index(idx))
+
+        # Only the rows matching the predicate must be unique.
+        for key in ('100%', '100%%', '100%%'):
+            TMPartial.create(key=key, active=False)
+        with self.assertRaises(IntegrityError):
+            with self.database.atomic():
+                TMPartial.create(key='100%', active=False)
+
     def test_partial_index_bool(self):
         TMPartial.create(key='k1', active=False)
         TMPartial.create(key='k1', active=True)

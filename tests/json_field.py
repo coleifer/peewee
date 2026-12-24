@@ -294,6 +294,19 @@ class TestContainerEquality(ModelTestCase):
         self.assertEqual([r.ident for r in q], ['t1', 't2'])
 
 
+class TestPercentInKey(ModelTestCase):
+    requires = [JM]
+
+    def test_percent_in_key(self):
+        for key in ('100%', '%%', '%s'):
+            JM.delete().execute()
+            JM.create(data={key: 1})
+            self.assertEqual(JM.select(JM.data[key].as_int()).scalar(), 1)
+            self.assertEqual(JM.select().where(JM.data[key] == 1).count(), 1)
+            JM.update(data=JM.data[key].set(2)).execute()
+            self.assertEqual(JM.get().data, {key: 2})
+
+
 class TestTypedCasts(ModelTestCase):
     requires = [JM]
 

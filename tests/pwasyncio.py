@@ -2476,6 +2476,17 @@ class TestPostgresqlIntegration(IntegrationTests, unittest.IsolatedAsyncioTestCa
         curs = await self.db.aexecute_sql('select %s', ('test',))
         self.assertEqual(curs.fetchone()[0], 'test')
 
+    async def test_escaped_percent(self):
+        # Unescaped with or without parameters.
+        curs = await self.db.aexecute_sql("select 'a%%b'")
+        self.assertEqual(curs.fetchone()[0], 'a%b')
+        curs = await self.db.aexecute_sql("select 'a%%b' || %s", ('c',))
+        self.assertEqual(curs.fetchone()[0], 'a%bc')
+
+        # A lone percent is left alone when there are no parameters.
+        curs = await self.db.aexecute_sql("select 'xy' like '%y%'")
+        self.assertTrue(curs.fetchone()[0])
+
     async def test_iterator_with_transaction(self):
         async with self.db.atomic() as tx:
             await self.seed(2)
