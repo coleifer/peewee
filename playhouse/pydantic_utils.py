@@ -1,3 +1,5 @@
+import datetime
+import uuid
 from typing import Any
 from typing import Literal
 from typing import Optional
@@ -5,14 +7,29 @@ from typing import get_origin
 
 from peewee import AutoField
 from peewee import BackrefAccessor
+from peewee import BinaryUUIDField
 from peewee import Field as PeeweeField
 from peewee import ForeignKeyField
+from peewee import IPField
 from peewee import Node
+from peewee import TimestampField
+from playhouse.fields import PickleField
 from playhouse.reflection import FieldTypeMap
+from playhouse.reflection import postgres_ext
 
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import create_model
+
+
+# Fields whose values are not of the type used by the column.
+PYTHON_TYPES = [
+    (BinaryUUIDField, uuid.UUID),
+    (IPField, str),
+    (PickleField, Any),
+    (TimestampField, datetime.datetime)]
+if postgres_ext is not None:
+    PYTHON_TYPES.append((postgres_ext.ArrayField, list))
 
 
 def choices_to_literal(choices):
@@ -27,6 +44,9 @@ def get_field_type(field):
     enum_class = getattr(field, 'enum_class', None)
     if enum_class is not None:
         return enum_class
+    for field_class, python_type in PYTHON_TYPES:
+        if isinstance(field, field_class):
+            return python_type
     if field.field_type in ('JSON', 'JSONB'):
         # A json value may be an object, array, scalar or null - the dict
         # mapping in reflection is too narrow for schema validation.

@@ -9,6 +9,7 @@ from typing import Literal
 
 from peewee import *
 from playhouse.fields import EnumField
+from playhouse.fields import PickleField
 from playhouse.pydantic_utils import to_pydantic
 from pydantic import BaseModel
 
@@ -41,6 +42,13 @@ class Tweet(TestModel):
     created = DateTimeField(default=datetime.datetime.now)
 
 
+class PythonTypes(TestModel):
+    ts = TimestampField()
+    ip = IPField()
+    uid = BinaryUUIDField()
+    data = PickleField()
+
+
 class NullableFK(TestModel):
     user = ForeignKeyField(User, null=True, backref='nullable_things')
     label = CharField()
@@ -63,6 +71,14 @@ class AllTypes(TestModel):
 
 
 class TestPydanticConversion(ModelDatabaseTestCase):
+    def test_python_types(self):
+        # The type is that of the python value, not of the column.
+        obj = PythonTypes(ts=datetime.datetime(2024, 1, 2), ip='127.0.0.1',
+                          uid=uuid.UUID(int=1), data={'k': 1})
+        schema = to_pydantic(PythonTypes).model_validate(obj)
+        self.assertEqual((schema.ts, schema.ip, schema.uid, schema.data),
+                         (obj.ts, obj.ip, obj.uid, obj.data))
+
     def test_conversion(self):
         Schema = to_pydantic(User)
         self.assertTrue(issubclass(Schema, BaseModel))
