@@ -1231,6 +1231,13 @@ class NullBits(TestModel):
     data = BigBitField(null=True)
 
 
+class DirtyBits(TestModel):
+    data = BigBitField()
+
+    class Meta:
+        only_save_dirty = True
+
+
 class TestBitFields(ModelTestCase):
     requires = [Bits]
 
@@ -1446,6 +1453,25 @@ class TestBitFields(ModelTestCase):
 
         b.data.clear()
         self.assertEqual(len(b.data), 0)
+
+    @requires_models(DirtyBits)
+    def test_bigbit_field_dirty(self):
+        pk = DirtyBits.create(data=b'\x01').id
+        changes = (
+            (lambda data: data.set_bit(1), b'\x03'),
+            (lambda data: data.clear_bit(0), b'\x02'),
+            (lambda data: data.toggle_bit(2), b'\x06'),
+            (lambda data: data.clear(), b''))
+        for change, expected in changes:
+            obj = DirtyBits.get_by_id(pk)
+            self.assertFalse(obj.data.is_set(9))
+            self.assertFalse(obj.is_dirty())  # Reading is not a change.
+
+            change(obj.data)
+            self.assertTrue(obj.is_dirty())
+            self.assertEqual(obj.save(), 1)
+            self.assertFalse(obj.is_dirty())
+            self.assertEqual(bytes(DirtyBits.get_by_id(pk).data), expected)
 
     def test_bigbit_field(self):
         b = Bits.create()

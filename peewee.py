@@ -5976,9 +5976,12 @@ class BigBitFieldData(object):
         self._buffer = self.instance.__data__[self.name] = value
 
     def clear(self):
+        self.instance._dirty.add(self.name)
         self._buffer.clear()
 
     def _ensure_length(self, idx):
+        # Called before changing a bit, which is done in-place.
+        self.instance._dirty.add(self.name)
         byte_num, byte_offset = divmod(idx, 8)
         cur_size = len(self._buffer)
         if cur_size <= byte_num:
