@@ -852,6 +852,7 @@ class Database(_callable_context_manager):
     server_version: Incomplete
     compound_select_parentheses: Incomplete
     drop_index_on_table: bool
+    escape_percent: bool
     for_update: bool
     index_schema_prefix: bool
     index_using_precedes_table: bool
@@ -1059,6 +1060,7 @@ class PostgresqlDatabase(Database):
     operations: Incomplete
     param: str
     compound_select_parentheses: Incomplete
+    escape_percent: bool
     for_update: bool
     nulls_ordering: bool
     returning_clause: bool
@@ -1105,6 +1107,7 @@ class MySQLDatabase(Database):
     quote: str
     compound_select_parentheses: Incomplete
     drop_index_on_table: bool
+    escape_percent: bool
     for_update: bool
     index_using_precedes_table: bool
     limit_max: Incomplete

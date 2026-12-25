@@ -10,6 +10,7 @@ from peewee import *
 from peewee import Entity
 from peewee import NodeList
 from peewee import SubclassAwareMetadata
+from peewee import ValueLiterals
 
 from .base import db
 from .base import get_in_memory_db
@@ -89,6 +90,15 @@ class TestModelAPIs(ModelTestCase):
         for tweet in tweets:
             accum.append(Tweet.create(user=user, content=tweet))
         return accum
+
+    @requires_models(User)
+    def test_value_literals_percent(self):
+        # The same with and without parameters.
+        self.add_user('5%')
+        query = User.select(ValueLiterals('5%')).tuples()
+        self.assertEqual(list(query), [('5%',)])
+        query = query.where(User.username == '5%')
+        self.assertEqual(list(query), [('5%',)])
 
     @requires_models(Point)
     def test_no_primary_key(self):

@@ -24,6 +24,8 @@ from peewee import Value
 from peewee import ValueLiterals
 from peewee import Window
 from peewee import query_to_string
+from playhouse.mysql_ext import MariaDBConnectorDatabase
+from playhouse.mysql_ext import MySQLConnectorDatabase
 
 from .base import BaseTestCase
 from .base import __sql__
@@ -3755,6 +3757,18 @@ class TestWrappedNodes(BaseTestCase):
         from peewee import ValueLiterals
         expr = ValueLiterals(Value(42))
         self.assertSQL(expr, '42', [])
+
+    def test_value_literals_percent(self):
+        # Doubled only for drivers that format the query.
+        for db_class, expected in (
+                (SqliteDatabase, "'5%'"),
+                (PostgresqlDatabase, "'5%%'"),
+                (MySQLDatabase, "'5%%'"),
+                (MySQLConnectorDatabase, "'5%'"),
+                (MariaDBConnectorDatabase, "'5%'")):
+            ctx = db_class(None).get_sql_context()
+            self.assertEqual(ctx.sql(ValueLiterals('5%')).query(),
+                             (expected, []))
 
 
 class TestQueryBuilderMisc(BaseTestCase):

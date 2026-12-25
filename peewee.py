@@ -735,8 +735,8 @@ class Context(object):
 
         if self.state.value_literals:
             value = _query_val_transform(value)
-            if self.state.param == '%s':
-                # These drivers format the query, so a literal % is doubled.
+            if self.state.escape_percent:
+                # The driver formats the query, so a literal % is doubled.
                 value = value.replace('%', '%%')
             return self.literal(value)
 
@@ -3287,7 +3287,12 @@ class SqliteJSONMethods(BaseJSONMethods):
         # form that comparisons look for.
         if isinstance(value, Node):
             return value
-        return fn.json(field._dumps(value))
+        try:
+            return fn.json(field._dumps(value))
+        except TypeError:
+            if isinstance(value, (dict, list, tuple)):
+                raise
+            return value  # Dates and decimals are converted by the driver.
 
     def extract(self, field, keys):
         return Expression(field, '->', self._path(keys)) if keys else field
@@ -3503,7 +3508,13 @@ class MySQLJSONMethods(BaseJSONMethods):
         # form that comparisons look for.
         if isinstance(value, Node):
             return value
-        return self._as_json(self._contains_value(field, value))
+        try:
+            return self._as_json(self._contains_value(field, value))
+        except TypeError:
+            if isinstance(value, (dict, list, tuple)):
+                raise
+            # Dates and decimals are converted by the driver.
+            return Value(value, converter=False)
 
     def compare_value(self, field, value):
         # Mark the rhs as json so comparison against extract() works. Raw
@@ -3701,6 +3712,7 @@ class Database(_callable_context_manager):
     # Feature toggles.
     compound_select_parentheses = CSQ_PARENTHESES_NEVER
     drop_index_on_table = False
+    escape_percent = False
     for_update = False
     index_schema_prefix = False
     index_using_precedes_table = False
@@ -3894,6 +3906,7 @@ class Database(_callable_context_manager):
             'compound_select_parentheses': self.compound_select_parentheses,
             'conflict_statement': self.conflict_statement,
             'conflict_update': self.conflict_update,
+            'escape_percent': self.escape_percent,
             'for_update': self.for_update,
             'index_schema_prefix': self.index_schema_prefix,
             'index_using_precedes_table': self.index_using_precedes_table,
@@ -4729,6 +4742,7 @@ class PostgresqlDatabase(Database):
     json_methods = PostgresqlJSONMethods
 
     compound_select_parentheses = CSQ_PARENTHESES_ALWAYS
+    escape_percent = True
     for_update = True
     nulls_ordering = True
     returning_clause = True
@@ -4995,6 +5009,7 @@ class MySQLDatabase(Database):
 
     compound_select_parentheses = CSQ_PARENTHESES_UNNESTED
     drop_index_on_table = True
+    escape_percent = True
     for_update = True
     index_using_precedes_table = True
     limit_max = 2 ** 64 - 1

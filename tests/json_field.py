@@ -1,8 +1,11 @@
+import datetime
+import decimal
 import json
 
 from peewee import *
 
 from .base import IS_CRDB
+from .base import IS_CYSQLITE
 from .base import IS_MARIADB
 from .base import IS_MYSQL
 from .base import IS_ORACLE_MYSQL
@@ -18,6 +21,9 @@ from .base import skip_if
 # CockroachDB uses PostgresqlJSONMethods (and psycopg), so it gets the
 # postgres-flavored behaviors and SQL shapes in these tests.
 IS_PG_JSON = IS_POSTGRESQL or IS_CRDB
+
+# The stdlib sqlite driver binds a decimal as text, the others as a number.
+STR_DECIMAL = IS_SQLITE and not IS_CYSQLITE
 
 
 class JM(TestModel):
@@ -323,6 +329,41 @@ class TestPathWriteCompare(ModelTestCase):
             self.assertEqual(JM.select().where(l == [value]).count(), 2)
             self.assertEqual([obj.data['k'] for obj in JM.select()],
                              [value] * 4)
+
+    @skip_if(IS_PG_JSON, 'postgres requires dumps() to encode the value')
+    def test_path_write_driver_types(self):
+        # Scalars that dumps() cannot encode are converted by the driver.
+        dt = datetime.datetime(2020, 1, 2, 3, 4, 5)
+        values = (
+            (dt, '2020-01-02 03:04:05'),
+            (dt.date(), '2020-01-02'),
+            (decimal.Decimal('1.5'), '1.5' if STR_DECIMAL else 1.5))
+        k, l, n = JM.data['k'], JM.data['l'], JM.data['n']
+        for value, expected in values:
+            for expr, data in (
+                    (k.set(value), {'k': expected, 'l': []}),
+                    (k.replace(value), {'k': expected, 'l': []}),
+                    (n.insert(value), {'k': 0, 'l': [], 'n': expected}),
+                    (l.append(value), {'k': 0, 'l': [expected]})):
+                JM.delete().execute()
+                JM.create(data={'k': 0, 'l': []})
+                JM.update(data=expr).execute()
+                self.assertEqual(JM.get().data, data)
+
+        for value in ([dt], (dt,), {'x': dt}):
+            self.assertRaises(TypeError, k.set, value)
+
+    def test_path_write_custom_dumps(self):
+        class JD(TestModel):
+            data = JSONField(dumps=lambda obj: json.dumps(obj, default=str))
+            class Meta:
+                table_name = JM._meta.table_name
+
+        value = decimal.Decimal('1.50')
+        JM.create(data={'k': 0})
+        JD.update(data=JD.data['k'].set(value)).execute()
+        self.assertEqual(JM.get().data, {'k': '1.50'})
+        self.assertEqual(JD.select().where(JD.data['k'] == value).count(), 1)
 
 
 class TestPercentInKey(ModelTestCase):

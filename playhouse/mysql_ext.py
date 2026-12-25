@@ -22,6 +22,8 @@ from playhouse.pool import _PooledMySQLDatabase
 
 
 class MySQLConnectorDatabase(MySQLDatabase):
+    escape_percent = False  # Only replaces %s, a %% is sent as-is.
+
     def _connect(self):
         if mysql_connector is None:
             raise ImproperlyConfigured('MySQL connector not installed!')
@@ -46,6 +48,7 @@ class PooledMySQLConnectorDatabase(_PooledMySQLDatabase,
 
 
 class MariaDBConnectorDatabase(MySQLDatabase):
+    escape_percent = False  # Only replaces %s, a %% is sent as-is.
     mariadb = True
 
     def _connect(self):
