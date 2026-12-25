@@ -1,5 +1,7 @@
+import datetime
 import operator
 import threading
+import uuid
 
 from peewee import *
 from playhouse.shortcuts import *
@@ -574,6 +576,31 @@ class TestModelToDict(ModelTestCase):
         self.assertEqual(data, {'id': 0, 'basket': 0})
 
 
+class ATree(TestModel):
+    name = TextField()
+    parent = ForeignKeyField('self', null=True, backref='children')
+
+
+class TestModelToDictAlias(ModelTestCase):
+    requires = [ATree]
+
+    def test_fields_from_alias_query(self):
+        root = ATree.create(name='root')
+        child = ATree.create(name='child', parent=root)
+
+        A = ATree.alias()
+        query = A.select(A.name).where(A.id == child.id)
+        self.assertEqual(model_to_dict(query.get(), fields_from_query=query),
+                         {'name': 'child'})
+
+        # Columns of a joined alias do not belong to the model.
+        query = (ATree
+                 .select(ATree.id, A.name)
+                 .join(A, on=(ATree.parent == A.id)))
+        self.assertEqual(model_to_dict(query.get(), fields_from_query=query),
+                         {'id': child.id})
+
+
 class TestDictToModel(ModelTestCase):
     requires = [User, Tweet, Tag, TweetTag]
 
@@ -1030,6 +1057,37 @@ class TIW(TestModel):
     key = CharField()
     value = IntegerField(default=0)
     extra = IntegerField(default=lambda: 1)
+
+
+class TIWUser(TestModel):
+    username = CharField(unique=True)
+
+
+class TIWConv(TestModel):
+    user = ForeignKeyField(TIWUser, field=TIWUser.username,
+                           object_id_name='user_key')
+    ts = TimestampField()
+    uid = UUIDField(default=uuid.uuid4)
+    ip = IPField()
+
+
+class TestInsertWhereConversion(ModelTestCase):
+    requires = [TIWUser, TIWConv]
+
+    def test_insert_where_converts(self):
+        # Values are stored as a regular INSERT would.
+        user = TIWUser.create(username='u1')
+        for key, value in (('user', user), (TIWConv.user, 'u1'),
+                           ('user_key', 'u1')):
+            data = {key: value, 'ip': '127.0.0.1'}
+            self.assertEqual(insert_where(TIWConv, data).execute(), 1)
+            self.assertEqual(data, {key: value, 'ip': '127.0.0.1'})
+
+        for obj in TIWConv.select():
+            self.assertEqual(obj.user_key, 'u1')
+            self.assertEqual(obj.ip, '127.0.0.1')
+            self.assertTrue(isinstance(obj.ts, datetime.datetime))
+            self.assertTrue(isinstance(obj.uid, uuid.UUID))
 
 
 class TestInsertWhere(ModelTestCase):

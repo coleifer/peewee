@@ -3,7 +3,9 @@ import threading
 from peewee import *
 from peewee import Alias
 from peewee import CompoundSelectQuery
+from peewee import FieldAlias
 from peewee import Metadata
+from peewee import Node
 
 
 _clone_set = lambda s: set(s) if s else set()
@@ -39,7 +41,10 @@ def model_to_dict(model, recurse=True, backrefs=False, only=None,
     if fields_from_query is not None:
         only.add('__sentinel__')  # Add a placeholder to make non-empty.
         for item in fields_from_query._returning:
-            if isinstance(item, Field):
+            if isinstance(item, FieldAlias) and \
+               item.source is fields_from_query.model:
+                only.add(item.field)
+            elif isinstance(item, Field):
                 only.add(item)
             elif isinstance(item, Alias):
                 extra_attrs.add(item._alias)
@@ -177,13 +182,21 @@ def insert_where(cls, data, where=None):
 
         res = iq.execute()
     """
+    data = {getattr(cls, key) if isinstance(key, str) else key: value
+            for key, value in data.items()}
     for field, default in cls._meta.defaults.items():
-        if field.name in data or field in data: continue
-        value = default() if callable(default) else default
-        data[field] = value
-    fields, values = zip(*data.items())
+        if field not in data:
+            data[field] = default() if callable(default) else default
+
+    # Convert values as a regular INSERT would.
+    values = []
+    for field, value in data.items():
+        is_fk = isinstance(field, ForeignKeyField)
+        if not isinstance(value, Node) or (is_fk and isinstance(value, Model)):
+            value = AsIs(value, getattr(field, 'db_value', None))
+        values.append(value)
     sq = Select(columns=values).where(where)
-    return cls.insert_from(sq, fields).as_rowcount()
+    return cls.insert_from(sq, list(data)).as_rowcount()
 
 
 class ReconnectMixin(object):
