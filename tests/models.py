@@ -639,6 +639,15 @@ class TestModelAPIs(ModelTestCase):
         obj = query.objects().get()
         self.assertEqual(obj.name, 'huey')
 
+    @requires_models(User)
+    def test_get_with_offset(self):
+        for username in ('u1', 'u2', 'u3'):
+            self.add_user(username)
+        query = User.select().order_by(User.username).offset(1)
+        self.assertEqual(query.get().username, 'u2')
+        self.assertEqual(query.paginate(2, 2).get().username, 'u3')
+        self.assertRaises(User.DoesNotExist, query.offset(3).get)
+
     @requires_models(User, Tweet)
     def test_get_or_none(self):
         huey = self.add_user('huey')

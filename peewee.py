@@ -8389,8 +8389,7 @@ class BaseModelSelect(_ModelQueryHelper):
                                 for l in loads)
 
     def get(self, database=None):
-        clone = self.paginate(1, 1)
-        clone._cursor_wrapper = None
+        clone = self.limit(1)
         try:
             return clone.execute(database)[0]
         except IndexError:
