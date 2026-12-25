@@ -35,6 +35,14 @@ class CT2(TestModel):
     data = JSONField()  # Diff of json?
 
 
+class CTOrder(TestModel):
+    code = TextField(null=True)
+    raw = BlobField(null=True)
+
+    class Meta:
+        table_name = 'order'
+
+
 changelog = ChangeLog(database)
 CL = changelog.model
 
@@ -145,6 +153,46 @@ class TestChangeLog(ModelTestCase):
 
         c1.delete_instance()
         self.assertChanges([])
+
+    @requires_models(CTOrder)
+    def test_changelog_text(self):
+        # Text is logged as text, even when it looks like json.
+        changelog.install(CTOrder)
+        values = ['123', '1.10', 'null', 'true', '[1]']
+        for value in values:
+            CTOrder.create(code=value)
+        self.assertChanges([('INSERT', 'order', {'code': [None, value]})
+                            for value in values])
+
+    @requires_models(CTOrder)
+    def test_changelog_blob(self):
+        changelog.install(CTOrder)
+        obj = CTOrder.create(raw=b'\xff\xfe')
+        obj.raw = b''
+        obj.save()
+        obj.code = 'x'
+        obj.save()
+        self.assertChanges([
+            ('INSERT', 'order', {'raw': [None, 'FFFE']}),
+            ('UPDATE', 'order', {'raw': ['FFFE', '']}),
+            ('UPDATE', 'order', {'code': [None, 'x']})])
+
+    @requires_models(CT2)
+    def test_changelog_json_types(self):
+        changelog.install(CT2)
+        obj = CT2.create(data='123')
+        for value in (123, True, 1):
+            obj.data = value
+            obj.save()
+        self.assertChanges([
+            ('INSERT', 'ct2', {'data': [None, '123']}),
+            ('UPDATE', 'ct2', {'data': ['123', 123]}),
+            ('UPDATE', 'ct2', {'data': [123, True]}),
+            ('UPDATE', 'ct2', {'data': [True, 1]})])
+
+        # Invalid json does not prevent the write.
+        CT2.update(data=SQL("'{x'")).execute()
+        self.assertChanges([('UPDATE', 'ct2', {'data': [1, '{x']})])
 
     @requires_models(CT2)
     def test_changelog_jsonfield(self):

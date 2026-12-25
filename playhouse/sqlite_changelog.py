@@ -1,4 +1,5 @@
 from peewee import *
+from peewee import JSONField as _JSONField
 from playhouse.sqlite_ext import JSONField
 
 
@@ -22,39 +23,38 @@ class ChangeLog(object):
     # primary_key: table primary key column name
     # column_array: output of build_column_array()
     # change_table: changelog table name
-    template = """CREATE TRIGGER IF NOT EXISTS %(table)s_changes_%(action)s
-    AFTER %(action)s ON %(table)s
+    template = """CREATE TRIGGER IF NOT EXISTS "%(table)s_changes_%(action)s"
+    AFTER %(action)s ON "%(table)s"
     BEGIN
-        INSERT INTO %(change_table)s
+        INSERT INTO "%(change_table)s"
             ("action", "table", "primary_key", "changes")
         SELECT
-            '%(action)s', '%(table)s', %(new_old)s."%(primary_key)s", "changes"
-        FROM (
-            SELECT json_group_object(
-                col,
-                json_array(
-                    case when json_valid("oldval") then json("oldval")
-                        else "oldval" end,
-                    case when json_valid("newval") then json("newval")
-                        else "newval" end)
-                ) AS "changes"
-            FROM (
-                SELECT json_extract(value, '$[0]') as "col",
-                       json_extract(value, '$[1]') as "oldval",
-                       json_extract(value, '$[2]') as "newval"
-                FROM json_each(json_array(%(column_array)s))
-                WHERE "oldval" IS NOT "newval"
-            )
-        );
+            '%(action)s', '%(table)s', %(new_old)s."%(primary_key)s",
+            json_group_object(
+                json_extract(value, '$[0]'),
+                json_extract(value, '$[1]'))
+        FROM json_each(json_array(%(column_array)s))
+        WHERE json_extract(value, '$[2]');
     END;"""
 
-    drop_template = 'DROP TRIGGER IF EXISTS %(table)s_changes_%(action)s'
+    drop_template = 'DROP TRIGGER IF EXISTS "%(table)s_changes_%(action)s"'
 
     _actions = ('INSERT', 'UPDATE', 'DELETE')
 
     def __init__(self, db, table_name='changelog'):
         self.db = db
         self.table_name = table_name
+
+    def _value_sql(self, field, row):
+        # The trigger must not raise, as that would fail the write.
+        if isinstance(field, (JSONField, _JSONField)):
+            # Invalid JSON is recorded as text.
+            sql = ("CASE WHEN typeof({0}) = 'text' AND NOT json_valid({0}) "
+                   "THEN {0} ELSE json({0}) END")
+        else:
+            # JSON cannot hold a blob, so record it as hex.
+            sql = "CASE typeof({0}) WHEN 'blob' THEN hex({0}) ELSE {0} END"
+        return sql.format('%s."%s"' % (row, field.column_name))
 
     def _build_column_array(self, model, use_old, use_new, skip_fields=None):
         # Builds a list of SQL expressions for each field we are tracking. This
@@ -67,17 +67,13 @@ class ChangeLog(object):
             if skip_fields is not None and field.name in skip_fields:
                 continue
 
-            column = field.column_name
-            new = 'NULL' if not use_new else 'NEW."%s"' % column
-            old = 'NULL' if not use_old else 'OLD."%s"' % column
+            old = self._value_sql(field, 'OLD') if use_old else 'NULL'
+            new = self._value_sql(field, 'NEW') if use_new else 'NULL'
 
-            if isinstance(field, JSONField):
-                # Ensure that values are cast to JSON so that the serialization
-                # is preserved when calculating the old / new.
-                if use_old: old = 'json(%s)' % old
-                if use_new: new = 'json(%s)' % new
-
-            col_array.append("json_array('%s', %s, %s)" % (column, old, new))
+            # The column, its old and new values, and whether they differ.
+            col_array.append(
+                "json_array('%s', json_array(%s, %s), %s IS NOT %s)" % (
+                    field.column_name, old, new, old, new))
 
         return ', '.join(col_array)
 
