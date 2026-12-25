@@ -694,6 +694,17 @@ class TestPooledDatabase(BaseTestCase):
         self.assertEqual(db._wait_timeout, float('inf'))
 
 
+class TestPooledDatabaseInit(BaseTestCase):
+    def test_init_drops_idle_connections(self):
+        # Otherwise they would be used in place of the new database.
+        db = FakePooledDatabase('testing')
+        db.connect()
+        db.close()
+        self.assertEqual(len(db._connections), 1)
+        db.init('testing2')
+        self.assertEqual(len(db._connections), 0)
+
+
 class TestPooledDatabaseIntegration(ModelTestCase):
     requires = [Register]
 

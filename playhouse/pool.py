@@ -69,6 +69,7 @@ class PooledDatabase(object):
     def init(self, database, max_connections=None, stale_timeout=None,
              timeout=None, **connect_kwargs):
         super(PooledDatabase, self).init(database, **connect_kwargs)
+        self.close_idle()  # These belong to the previous database.
         if max_connections is not None:
             self._max_connections = make_int(max_connections)
         if stale_timeout is not None:
