@@ -11,7 +11,8 @@ Detects basic changes:
     Renames are shown as an add + drop.
 * indexes to add/drop
     Index diff looks at columns being indexed and unique flag. Partial and
-    expression indexes are compared by name only.
+    expression indexes are compared by name only. Those declared as SQL are
+    not compared, provided they have a name.
 
 Usage::
 
@@ -113,12 +114,26 @@ def _database_indexes(database, table, schema=None):
     return indexes
 
 
+def _names_in_sql(model, names):
+    # Indexes and constraints given as SQL are not parsed, only searched.
+    nodes = list(model._meta.indexes)
+    nodes.extend(model._meta.constraints or ())
+    for field in model._meta.sorted_fields:
+        nodes.extend(field.constraints or ())
+    sql = ' '.join(node.sql for node in nodes if isinstance(node, SQL))
+    return set(name for name in names if re.search(
+        r'(?<!\w)%s(?!\w)' % re.escape(name), sql, re.I))
+
+
 def diff_models(database, models):
     """
     Compare the database schema against the given models.
 
     :return: a `SchemaDiff` (falsy when everything matches).
     """
+    if isinstance(database, Proxy):
+        database = database.obj
+
     create_tables = []
     add_columns, drop_columns = [], []
     add_indexes, drop_indexes = [], []
@@ -154,11 +169,22 @@ def diff_models(database, models):
         # report a named index (e.g. ts.desc()) as plain.
         plain, named = _model_indexes(model)
         db_indexes = _database_indexes(database, table, schema)
-        for name, signature in sorted(db_indexes.items()):
+        in_sql = _names_in_sql(model, db_indexes)
+        implicit = []
+        if isinstance(database, MySQLDatabase):
+            # InnoDB indexes every foreign key, even with index=False.
+            implicit = [((fk.column_name,), False) for fk in meta.refs
+                        if not fk.index and not fk.unique]
+
+        # Those in the SQL go last, as another index may be the one to pair.
+        for name in sorted(db_indexes, key=lambda n: (n in in_sql, n)):
+            signature = db_indexes[name]
             if name in named:
                 named.remove(name)
             elif signature in plain:
                 plain.remove(signature)
+            elif name in in_sql or signature in implicit:
+                continue
             elif signature is None:
                 drop_indexes.append(IndexDiff(table, name, None, None))
             else:

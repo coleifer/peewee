@@ -31,6 +31,11 @@ class SdUser(TestModel):
         table_name = 'sd_user'
 
 
+class SdIdent(IntegerField):
+    def __init__(self, **kwargs):
+        super(SdIdent, self).__init__(constraints=[SQL('DEFAULT 3')], **kwargs)
+
+
 class SdTweet(TestModel):
     user = ForeignKeyField(SdUser, backref='tweets')
     content = TextField()
@@ -136,6 +141,69 @@ class TestSchemaDiff(ModelTestCase):
         self.assertFalse(diff)
         for part in diff:
             self.assertEqual(part, [])
+
+    def test_sql_declarations(self):
+        # Indexes the model asks for using SQL are not strays, nor are those
+        # InnoDB adds for foreign keys.
+        class SdSql(TestModel):
+            a = IntegerField(index=True)
+            b = IntegerField()
+            user = ForeignKeyField(SdUser, index=False)
+            class Meta:
+                table_name = 'sd_sql'
+                constraints = [SQL('CONSTRAINT sd_uq UNIQUE (a, b)')]
+                indexes = [
+                    SQL('CREATE INDEX sd_sql_ba ON sd_sql (b, a)'),
+                    # Same column as the index above, and sorts first.
+                    SQL('CREATE INDEX aa_sd_sql ON sd_sql (a)')]
+
+        with self.database.bind_ctx([SdSql]):
+            self.database.create_tables([SdSql])
+            try:
+                self.assertFalse(diff_models(self.database, [SdSql]))
+                proxy = DatabaseProxy()
+                proxy.initialize(self.database)
+                self.assertFalse(diff_models(proxy, [SdSql]))
+
+                # Anything else is, including one that is no longer unique.
+                self.database.execute_sql(
+                    'CREATE INDEX sd_x ON sd_sql (a, user_id)')
+                diff = diff_models(self.database, [SdSql])
+                self.assertEqual(diff.drop_indexes, [
+                    IndexDiff('sd_sql', 'sd_x', ('a', 'user_id'), False)])
+
+                for col in ('a', 'user_id'):
+                    self.database.execute_sql(
+                        'CREATE UNIQUE INDEX sd_y_%s ON sd_sql (%s)' %
+                        (col, col))
+                diff = diff_models(self.database, [SdSql])
+                self.assertEqual(diff.drop_indexes[1:], [
+                    IndexDiff('sd_sql', 'sd_y_a', ('a',), True),
+                    IndexDiff('sd_sql', 'sd_y_user_id', ('user_id',), True)])
+            finally:
+                self.database.drop_tables([SdSql])
+
+    def test_fk_index_to_unique(self):
+        # The old index is replaced, it is not the one InnoDB would add.
+        def make_model(**kwargs):
+            class SdFk(TestModel):
+                user = ForeignKeyField(SdUser, **kwargs)
+                class Meta:
+                    table_name = 'sd_fk'
+            SdFk.bind(self.database)
+            return SdFk
+
+        SdFk = make_model()
+        self.database.create_tables([SdFk])
+        try:
+            diff = diff_models(self.database, [
+                make_model(index=False, unique=True)])
+            self.assertEqual([idx[2:] for idx in diff.add_indexes],
+                             [(('user_id',), True)])
+            self.assertEqual([idx[2:] for idx in diff.drop_indexes],
+                             [(('user_id',), False)])
+        finally:
+            self.database.drop_tables([SdFk])
 
     def test_column_add_drop(self):
         diff = diff_models(self.database, [SdUser2, SdTweet, SdPoints])
@@ -408,6 +476,44 @@ def down(migrator, db):
     migrator.migrate(migrator.drop_table('sd_slug'))
 """
 
+# Constraints are copied when they are plain SQL and flagged otherwise. Other
+# field classes may add their own, as SdIdent does.
+CONSTRAINTS_BODY = """\
+from peewee import *
+from tests.schema_diff import SdIdent
+
+# TODO: size: constraint must be added by hand
+# TODO: ident: SdIdent may need constraints=[SQL('DEFAULT 3')]
+# TODO: num: sequence sd_seq must be added by hand
+# TODO: sd_cons: index CREATE INDEX sd_x ON sd_cons (size) must be added by hand
+# TODO: sd_cons: constraint must be added by hand
+
+def up(migrator, db):
+    class SdUser(Model):
+        class Meta:
+            database = db
+            table_name = 'sd_user'
+
+    class SdCons(Model):
+        id = AutoField(constraints=[SQL('CHECK (id > 0)')])
+        code = CharField(collation='C')
+        price = IntegerField(constraints=[SQL('DEFAULT 1'), SQL('CHECK (price < 9)')])
+        size = IntegerField()
+        ident = SdIdent()
+        num = IntegerField()
+        user = ForeignKeyField(SdUser, index=False, constraint_name='sd_fk')
+        class Meta:
+            database = db
+            table_name = 'sd_cons'
+            indexes = ((('price', 'size'), False),)
+            constraints = [SQL('UNIQUE (code, size)')]
+    db.create_tables([SdCons])
+
+
+def down(migrator, db):
+    migrator.migrate(migrator.drop_table('sd_cons'))
+"""
+
 # A partial index is known by name only, so up() stays empty.
 PARTIAL_TODO_BODY = """\
 from peewee import *
@@ -633,6 +739,28 @@ class TestTemplate(ModelTestCase):
         body = template(diff_models(self.database,
                                     [SdBadge, SdSlug] + SD_MODELS))
         self.assertEqual(strip_header(body), FK_KWARGS_BODY)
+
+    def test_constraints(self):
+        class SdCons(TestModel):
+            id = AutoField(constraints=[Check('id > 0')])
+            code = CharField(collation='C')
+            price = IntegerField(constraints=[Default(1), Check('price < 9')])
+            size = IntegerField(constraints=[SQL('CHECK (size < ?)', (5,))])
+            ident = SdIdent()
+            num = IntegerField(sequence='sd_seq')
+            user = ForeignKeyField(SdUser, index=False,
+                                   constraint_name='sd_fk')
+
+            class Meta:
+                table_name = 'sd_cons'
+                constraints = [SQL('UNIQUE (code, size)'),
+                               Check('size > 0', name='size_min')]
+                indexes = (
+                    (('price', 'size'), False),
+                    SQL('CREATE INDEX sd_x\n  ON sd_cons (size)'))
+
+        body = template(diff_models(self.database, [SdCons] + SD_MODELS))
+        self.assertEqual(strip_header(body), CONSTRAINTS_BODY)
 
     @requires_sqlite
     @requires_models(SdPartial)
