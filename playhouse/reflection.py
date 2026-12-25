@@ -253,9 +253,6 @@ class Metadata(object):
         if default is None or field_class in (AutoField, BigAutoField) or \
            default.lower() == 'null':
             return
-        if issubclass(field_class, _StringField) and \
-           isinstance(default, str) and not default.startswith("'"):
-            default = "'%s'" % default
         return default or "''"
 
     def get_foreign_keys(self, table, schema=None):
@@ -437,6 +434,15 @@ class MySQLMetadata(Metadata):
 
         return column_types, {}
 
+    def _clean_default(self, field_class, default):
+        # MySQL reports string defaults without quotes, the others as SQL.
+        default = super(MySQLMetadata, self)._clean_default(
+            field_class, default)
+        if default and issubclass(field_class, _StringField) and \
+           not default.startswith("'"):
+            default = "'%s'" % default
+        return default
+
 
 class SqliteMetadata(Metadata):
     column_map = {
@@ -488,12 +494,21 @@ class SqliteMetadata(Metadata):
 
     def get_column_types(self, table, schema=None):
         column_types = {}
-        columns = self.database.get_columns(table)
+        columns = self.database.get_columns(table, schema)
 
         for column in columns:
             column_types[column.name] = self._map_col(column.data_type)
 
         return column_types, {}
+
+    def _clean_default(self, field_class, default):
+        default = super(SqliteMetadata, self)._clean_default(
+            field_class, default)
+        # Sqlite strips the parentheses that an expression must have.
+        if default and not default.startswith(("'", '"')) and \
+           ('(' in default or ' ' in default):
+            default = '(%s)' % default
+        return default
 
 
 def _is_index_usable(index, column_names):
@@ -520,19 +535,13 @@ class DatabaseMetadata(_DatabaseMetadata):
     def multi_column_indexes(self, table):
         accum = []
         for index in self.indexes[table]:
+            if index.columns == self.primary_keys[table]:
+                continue  # Implied by the CompositeKey.
             if len(index.columns) > 1 and \
                _is_index_usable(index, set(self.columns[table])):
                 field_names = [self.columns[table][column].name
                                for column in index.columns]
                 accum.append((field_names, index.unique))
-        return accum
-
-    def column_indexes(self, table):
-        accum = {}
-        for index in self.indexes[table]:
-            if len(index.columns) == 1 and \
-               _is_index_usable(index, set(self.columns[table])):
-                accum[index.columns[0]] = index.unique
         return accum
 
     def unhandled_indexes(self, table):
@@ -695,7 +704,7 @@ class Introspector(object):
                 if len(index.columns) == 1 and \
                    _is_index_usable(index, set(table_columns)):
                     column = index.columns[0]
-                    table_columns[column].unique = index.unique
+                    table_columns[column].unique |= index.unique
                     table_columns[column].index = True
 
             primary_keys[table] = self.metadata.get_primary_keys(
@@ -778,7 +787,6 @@ class Introspector(object):
                             for col in database.primary_keys[table]]
 
             multi_column_indexes = database.multi_column_indexes(table)
-            column_indexes = database.column_indexes(table)
 
             class Meta:
                 indexes = multi_column_indexes
@@ -838,13 +846,12 @@ class Introspector(object):
                     params['constraints'] = [constraint]
 
                 if not column.is_primary_key():
-                    if column_name in column_indexes:
-                        if column_indexes[column_name]:
-                            params['unique'] = True
-                        elif not column.is_foreign_key():
-                            params['index'] = True
-                    else:
+                    if column.unique:
+                        params['unique'] = True
+                    elif not column.index:
                         params['index'] = False
+                    elif not column.is_foreign_key():
+                        params['index'] = True
 
                 attrs[column.name] = FieldClass(**params)
 

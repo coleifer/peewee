@@ -4808,7 +4808,7 @@ class PostgresqlDatabase(Database):
                 i.relname, idxs.indexdef, idx.indisunique,
                 ARRAY(
                     SELECT pg_get_indexdef(idx.indexrelid, k + 1, TRUE)
-                    FROM generate_subscripts(idx.indkey, 1) AS k
+                    FROM generate_subscripts(idx.indoption, 1) AS k
                     ORDER BY k)
             FROM pg_catalog.pg_class AS t
             INNER JOIN pg_catalog.pg_namespace AS n ON t.relnamespace = n.oid

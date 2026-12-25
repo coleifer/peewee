@@ -149,6 +149,44 @@ class TestReflection(BaseReflectionTestCase):
             (['f11', 'f8', 'f13'], False),
         ])
 
+    def test_unique_and_plain_index(self):
+        # The plain index comes last, and must not mask the unique one.
+        self.database.execute_sql('CREATE TABLE ui (a INTEGER, b INTEGER)')
+        try:
+            self.database.execute_sql('CREATE UNIQUE INDEX ui_a1 ON ui (a)')
+            self.database.execute_sql('CREATE INDEX ui_a2 ON ui (a)')
+            UI = self.introspector.generate_models(table_names=['ui'])['ui']
+            self.assertTrue(UI.a.unique)
+            self.assertFalse(UI.b.unique or UI.b.index)
+        finally:
+            self.database.execute_sql('DROP TABLE ui')
+
+    def test_composite_key_index(self):
+        # The index belonging to the primary key is not listed separately.
+        self.database.execute_sql('CREATE TABLE cpk (x INTEGER NOT NULL, '
+                                  'y INTEGER NOT NULL, PRIMARY KEY (x, y))')
+        try:
+            self.database.execute_sql('CREATE INDEX cpk_yx ON cpk (y, x)')
+            C = self.introspector.generate_models(table_names=['cpk'])['cpk']
+            self.assertEqual(C._meta.primary_key.field_names, ('x', 'y'))
+            self.assertEqual(C._meta.indexes, [(['y', 'x'], False)])
+        finally:
+            self.database.execute_sql('DROP TABLE cpk')
+
+    @requires_sqlite
+    def test_attached_schema(self):
+        self.database.attach(':memory:', 'aux1')
+        try:
+            self.database.execute_sql(
+                'CREATE TABLE "aux1"."att" ("id" INTEGER PRIMARY KEY, '
+                '"k" TEXT)')
+            models = Introspector.from_database(
+                self.database, schema='aux1').generate_models()
+            self.assertEqual(models['att']._meta.sorted_field_names,
+                             ['id', 'k'])
+        finally:
+            self.database.detach('aux1')
+
     def test_table_subset(self):
         models = self.introspector.generate_models(table_names=[
             'category',
@@ -536,6 +574,24 @@ class TestReflectDefaultValues(BaseReflectionTestCase):
     requires = [DefaultVals, EventLog]
 
     @requires_sqlite
+    def test_default_expressions(self):
+        self.database.execute_sql(
+            'CREATE TABLE "dexpr" ("id" INTEGER PRIMARY KEY, '
+            '"a" TEXT DEFAULT (lower(\'ABC\')), "b" TEXT DEFAULT "x", '
+            '"c" INTEGER DEFAULT (1 + 1), "d" TEXT DEFAULT current_date)')
+        try:
+            for _ in range(2):  # Then again, using the introspected schema.
+                self.database.execute_sql('INSERT INTO "dexpr" DEFAULT VALUES')
+                DExpr = self.introspector.generate_models()['dexpr']
+                row = DExpr.get()
+                self.assertEqual((row.a, row.b, row.c), ('abc', 'x', 2))
+                self.assertEqual(len(row.d), 10)
+                DExpr.drop_table()
+                DExpr.create_table()
+        finally:
+            self.database.execute_sql('DROP TABLE IF EXISTS "dexpr"')
+
+    @requires_sqlite
     def test_default_values(self):
         models = self.introspector.generate_models()
         default_vals = models['default_vals']
@@ -656,6 +712,14 @@ class TestReflectSearchPath(ModelTestCase):
                                       % self.schema)
         finally:
             super(TestReflectSearchPath, self).tearDown()
+
+    def test_index_include(self):
+        self.database.execute_sql(
+            'CREATE UNIQUE INDEX child_inc ON child (parent_id) '
+            'INCLUDE (name)')
+        indexes = dict((index.name, index.columns) for index
+                       in self.database.get_indexes('child'))
+        self.assertEqual(indexes['child_inc'], ['parent_id'])
 
     def test_foreign_keys_by_table(self):
         # Constraint names are only unique per-table.
