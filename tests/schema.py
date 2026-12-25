@@ -387,6 +387,41 @@ class TestModelDDL(ModelDatabaseTestCase):
         IdxModel._meta.schema = 'other'
         assertDrop('DROP INDEX `idx_model_name` ON `other`.`idx_model`')
 
+    def test_add_index_inheritance(self):
+        class IdxBase(TestModel):
+            name = CharField()
+            value = IntegerField()
+            class Meta:
+                database = self.database
+        IdxBase.add_index(IdxBase.name, IdxBase.value.desc())
+
+        class IdxChild(IdxBase): pass
+
+        self.assertIndexes(IdxChild, [
+            ('CREATE INDEX "idx_child_name_value" ON "idx_child" ('
+             '"name", "value" DESC)', []),
+        ])
+        self.assertIndexes(IdxBase, [
+            ('CREATE INDEX "idx_base_name_value" ON "idx_base" ('
+             '"name", "value" DESC)', []),
+        ])
+
+    def test_add_index_schema_change(self):
+        class IdxModel(TestModel):
+            name = CharField(index=True)
+            value = IntegerField()
+            class Meta:
+                database = self.database
+        IdxModel.add_index(IdxModel.value)
+        IdxModel._meta.schema = 'tenant'
+
+        self.assertIndexes(IdxModel, [
+            ('CREATE INDEX "tenant"."idx_model_name" ON "idx_model" ("name")',
+             []),
+            ('CREATE INDEX "tenant"."idx_model_value" ON "idx_model" ('
+             '"value")', []),
+        ])
+
     def test_index_nulls_distinct(self):
         class A(self.database.Model):
             key = CharField()

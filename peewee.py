@@ -3147,6 +3147,7 @@ class ModelIndex(Index):
     def __init__(self, model, fields, unique=False, safe=True, where=None,
                  using=None, name=None, nulls_distinct=None, options=None):
         self._model = model
+        self._auto_name = name is None
         if name is None:
             name = self._generate_name_from_fields(model, fields)
         if using is None:
@@ -3163,6 +3164,14 @@ class ModelIndex(Index):
             using=using,
             nulls_distinct=nulls_distinct,
             options=options)
+
+    @Node.copy
+    def _for_model(self, model):
+        # The index may be inherited, or the table since renamed or moved.
+        self._table = model._meta.table
+        if self._auto_name:
+            self._name = self._generate_name_from_fields(
+                model, self._expressions)
 
     def _generate_name_from_fields(self, model, fields):
         accum = []
@@ -7507,7 +7516,9 @@ class Metadata(object):
                 indexes.append(f.get_index())
 
         for index_obj in self.indexes:
-            if isinstance(index_obj, Node):
+            if isinstance(index_obj, ModelIndex):
+                indexes.append(index_obj._for_model(self.model))
+            elif isinstance(index_obj, Node):
                 indexes.append(index_obj)
             elif isinstance(index_obj, (list, tuple)):
                 index_parts, unique = index_obj
