@@ -685,6 +685,41 @@ class TestPrefetchMultiRefs(ModelTestCase):
 # Multiple FK prefetch with join type control (regression)
 # ===========================================================================
 
+class PTree(TestModel):
+    name = TextField()
+    parent = ForeignKeyField('self', null=True, backref='children')
+
+
+class TestPrefetchAliases(ModelTestCase):
+    requires = [PTree]
+
+    def setUp(self):
+        super(TestPrefetchAliases, self).setUp()
+        root = PTree.create(name='root')
+        for i in (1, 2):
+            child = PTree.create(name='c%s' % i, parent=root)
+            PTree.create(name='g%s' % i, parent=child)
+
+    def assertTree(self, query, expected):
+        self.assertEqual([
+            (r.name, [(c.name, [g.name for g in c.children])
+                      for c in r.children]) for r in query], expected)
+
+    def test_prefetch_aliases(self):
+        RA, CA, GA = PTree.alias(), PTree.alias(), PTree.alias()
+        children = CA.select().order_by(CA.name)
+        # The filter shows which rows were attached, rather than loaded later.
+        grandchildren = GA.select().where(GA.name != 'g2')
+        expected = [('root', [('c1', ['g1']), ('c2', [])])]
+        for root in (PTree, RA):
+            for subqueries in (
+                    (children, grandchildren),
+                    ((children, root), (grandchildren, CA))):
+                roots = root.select().where(root.parent.is_null())
+                with self.assertQueryCount(3):
+                    self.assertTree(roots.prefetch(*subqueries), expected)
+
+
 class State(TestModel):
     name = TextField()
 class Transition(TestModel):

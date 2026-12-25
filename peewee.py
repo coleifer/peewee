@@ -9389,7 +9389,7 @@ def prefetch_add_subquery(sq, subqueries, prefetch_type):
             raise AttributeError('Error: unable to find foreign key for '
                                  'query: %s%s' % (subquery, tgt_err))
 
-        dest = (target_model,) if target_model else None
+        dest = (last_obj,)
 
         if fks:
             subquery = _relate(subquery, last_query, list(zip(fks, pks)),
