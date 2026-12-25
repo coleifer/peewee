@@ -657,6 +657,24 @@ class TestReflectSearchPath(ModelTestCase):
         finally:
             super(TestReflectSearchPath, self).tearDown()
 
+    def test_foreign_keys_by_table(self):
+        # Constraint names are only unique per-table.
+        for query in (
+                'CREATE TABLE p2 (x INT, y INT, PRIMARY KEY (x, y))',
+                'CREATE TABLE c1 (a_id INT, CONSTRAINT dup FOREIGN KEY (a_id) '
+                'REFERENCES parent (id) ON DELETE CASCADE)',
+                'CREATE TABLE c2 (a INT, b INT, CONSTRAINT dup '
+                'FOREIGN KEY (a, b) REFERENCES p2 (x, y))'):
+            self.database.execute_sql(query)
+
+        def fks(table):
+            return [(fk.column, fk.dest_table, fk.dest_column, fk.on_delete)
+                    for fk in self.database.get_foreign_keys(table)]
+        self.assertEqual(fks('c1'), [('a_id', 'parent', 'id', 'CASCADE')])
+        self.assertEqual(fks('c2'), [('a', 'p2', 'x', 'NO ACTION'),
+                                     ('b', 'p2', 'y', 'NO ACTION')])
+        self.assertEqual(self.database.get_primary_keys('p2'), ['x', 'y'])
+
     def test_search_path(self):
         models = generate_models(self.database)
         self.assertEqual(sorted(models), ['child', 'parent'])

@@ -4854,46 +4854,44 @@ class PostgresqlDatabase(Database):
 
     def get_primary_keys(self, table, schema=None):
         query = """
-            SELECT kc.column_name
-            FROM information_schema.table_constraints AS tc
-            INNER JOIN information_schema.key_column_usage AS kc ON (
-                tc.table_name = kc.table_name AND
-                tc.table_schema = kc.table_schema AND
-                tc.constraint_name = kc.constraint_name)
-            WHERE
-                tc.constraint_type = %s AND
-                tc.table_name = %s AND
-                tc.table_schema = COALESCE(%s, current_schema())
-            ORDER BY kc.ordinal_position"""
-        ctype = 'PRIMARY KEY'
-        cursor = self.execute_sql(query, (ctype, table, schema))
+            SELECT a.attname
+            FROM pg_catalog.pg_constraint AS c
+            INNER JOIN pg_catalog.pg_class AS t ON t.oid = c.conrelid
+            INNER JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace
+            CROSS JOIN LATERAL generate_subscripts(c.conkey, 1) AS k
+            INNER JOIN pg_catalog.pg_attribute AS a
+                ON (a.attrelid = c.conrelid AND a.attnum = c.conkey[k])
+            WHERE c.contype = 'p' AND t.relname = %s
+                AND n.nspname = COALESCE(%s, current_schema())
+            ORDER BY k"""
+        cursor = self.execute_sql(query, (table, schema))
         return [pk for pk, in cursor.fetchall()]
 
     def get_foreign_keys(self, table, schema=None):
-        sql = """
-            SELECT DISTINCT
-                kcu.column_name, ccu.table_name, ccu.column_name,
-                tc.constraint_name, rc.delete_rule, rc.update_rule
-            FROM information_schema.table_constraints AS tc
-            JOIN information_schema.key_column_usage AS kcu
-                ON (tc.constraint_name = kcu.constraint_name AND
-                    tc.constraint_schema = kcu.constraint_schema AND
-                    tc.table_name = kcu.table_name AND
-                    tc.table_schema = kcu.table_schema)
-            JOIN information_schema.constraint_column_usage AS ccu
-                ON (ccu.constraint_name = tc.constraint_name AND
-                    ccu.constraint_schema = tc.constraint_schema)
-            JOIN information_schema.referential_constraints AS rc
-                ON (rc.constraint_name = tc.constraint_name AND
-                    rc.constraint_schema = tc.constraint_schema)
-            WHERE
-                tc.constraint_type = 'FOREIGN KEY' AND
-                tc.table_name = %s AND
-                tc.table_schema = COALESCE(%s, current_schema())"""
-        cursor = self.execute_sql(sql, (table, schema))
-        return [ForeignKeyMetadata(row[0], row[1], row[2], table, row[3],
-                                   row[4], row[5])
-                for row in cursor.fetchall()]
+        # Read pg_constraint, as information_schema matches constraints by
+        # name, which postgres only requires to be unique per-table.
+        actions = {'a': 'NO ACTION', 'r': 'RESTRICT', 'c': 'CASCADE',
+                   'n': 'SET NULL', 'd': 'SET DEFAULT'}
+        query = """
+            SELECT a.attname, ft.relname, fa.attname, c.conname,
+                c.confdeltype::text, c.confupdtype::text
+            FROM pg_catalog.pg_constraint AS c
+            INNER JOIN pg_catalog.pg_class AS t ON t.oid = c.conrelid
+            INNER JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace
+            INNER JOIN pg_catalog.pg_class AS ft ON ft.oid = c.confrelid
+            CROSS JOIN LATERAL generate_subscripts(c.conkey, 1) AS k
+            INNER JOIN pg_catalog.pg_attribute AS a
+                ON (a.attrelid = c.conrelid AND a.attnum = c.conkey[k])
+            INNER JOIN pg_catalog.pg_attribute AS fa
+                ON (fa.attrelid = c.confrelid AND fa.attnum = c.confkey[k])
+            WHERE c.contype = 'f' AND t.relname = %s
+                AND n.nspname = COALESCE(%s, current_schema())
+            ORDER BY c.conname, k"""
+        cursor = self.execute_sql(query, (table, schema))
+        return [ForeignKeyMetadata(col, dest, dest_col, table, name,
+                                   actions[on_del], actions[on_upd])
+                for col, dest, dest_col, name, on_del, on_upd
+                in cursor.fetchall()]
 
     def sequence_exists(self, sequence, schema=None):
         if schema is None:
