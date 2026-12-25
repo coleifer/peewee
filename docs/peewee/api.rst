@@ -3873,9 +3873,9 @@ Fields
                iregexp(rhs)
 
       Pattern-matching operators. Each automatically applies ``as_text()``
-      to the path before comparing. On SQLite, ``regexp()`` and
-      ``iregexp()`` require the database be created with
-      ``regexp_function=True``.
+      to the path before comparing. On SQLite, ``regexp()`` requires the
+      database be created with ``regexp_function=True``, and ``iregexp()`` is
+      not supported.
 
       .. code-block:: python
 

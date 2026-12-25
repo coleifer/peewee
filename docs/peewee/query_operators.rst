@@ -35,7 +35,7 @@ Method                  Meaning
 ``.endswith(suffix)``   Search for values ending with ``suffix``.
 ``.between(low, high)`` Search where ``low <= value <= high``.
 ``.regexp(exp)``        Regular expression match (case-sensitive).
-``.iregexp(exp)``       Regular expression match (case-insensitive).
+``.iregexp(exp)``       Regular expression match (case-insensitive). Not SQLite.
 ``.bin_and(value)``     Binary AND.
 ``.bin_or(value)``      Binary OR.
 ``.concat(other)``      Concatenate two strings or objects using ``||``.
@@ -395,7 +395,7 @@ referencing an alias:
 There are two ways to execute hand-crafted SQL statements with peewee:
 
 1. :meth:`Database.execute_sql` for executing any type of query
-2. :class:`RawQuery` for executing ``SELECT`` queries and returning model
+2. :meth:`Model.raw` for executing ``SELECT`` queries and returning model
    instances.
 
 Security and SQL Injection
@@ -424,7 +424,7 @@ Use parameters to prevent SQL injection:
    user_data = ('0; drop table ...',)
 
    # Good. `user_data` will be treated as a parameter to the query.
-   query = MyModel.raw('SELECT * FROM my_table WHERE data = %s', user_data)
+   query = MyModel.raw('SELECT * FROM my_table WHERE data = %s', *user_data)
 
    # Good. `user_data` will be treated as a parameter.
    query = MyModel.select().where(SQL('Some SQL expression %s', user_data))

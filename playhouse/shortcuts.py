@@ -27,7 +27,7 @@ def model_to_dict(model, recurse=True, backrefs=False, only=None,
         that should be included.
     :param SelectQuery fields_from_query: Query that was source of model. Take
         fields explicitly selected by the query and serialize them.
-    :param int max_depth: Maximum depth to recurse, value <= 0 means no max.
+    :param int max_depth: Maximum depth to recurse, None or < 0 means no max.
     :param bool manytomany: Process many-to-many fields.
     """
     max_depth = -1 if max_depth is None else max_depth

@@ -855,7 +855,7 @@ save and delete.
 The :class:`Signal` class provides a :meth:`~Signal.connect` method,
 which takes a callback function and two optional parameters for "sender" and
 "name". If specified, the "sender" parameter should be a single model class
-and allows your callback to only receive signals from that one model class.
+and limits your callback to signals from that class and its subclasses.
 The "name" parameter is used as a convenient alias in the event you wish to
 unregister your signal handler.
 
@@ -1205,7 +1205,8 @@ Extra Field Types
        class LogEntry(Model):
            payload = CompressedField(algorithm='zlib', compression_level=9)
 
-   :param int compression_level: 0-9 (9 is maximum compression).
+   :param int compression_level: 0-9 for zlib, 1-9 for bz2 (9 is maximum
+       compression).
    :param str algorithm: ``'zlib'`` or ``'bz2'``.
 
 .. class:: PickleField()
