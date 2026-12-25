@@ -13,6 +13,7 @@ from .base import ModelTestCase
 from .base import TestModel
 from .base import get_sqlite_db
 from .base import requires_models
+from .base import requires_postgresql
 from .base import skip_if
 
 
@@ -61,6 +62,65 @@ class TestDataSet(ModelTestCase):
         users.create_index(['username'], True)
         with self.assertRaises(IntegrityError):
             users.insert(username='u0')
+
+    def test_context_manager(self):
+        with DataSet('sqlite:///:memory:') as ds:
+            ds['t'].insert(a=1)
+            self.assertEqual(list(ds['t']), [{'id': 1, 'a': 1}])
+
+    def test_column_order_and_types(self):
+        table = self.dataset['ct']
+        table.insert(z=1, y=1.5, x=b'\xff\x00', w='w')
+        self.assertEqual(table.columns, ['id', 'z', 'y', 'x', 'w'])
+        self.assertEqual(table.find_one()['x'], b'\xff\x00')
+
+        fields = table.model_class._meta.fields
+        for value, field_class in ((1, BigIntegerField), (1.5, DoubleField),
+                                   (b'\xff', BlobField)):
+            self.assertIs(table._guess_field_type(value), field_class)
+
+    def test_nested_values(self):
+        table = self.dataset['nv']
+        table.insert(k=1, tags=['a', None])
+        self.assertEqual(table.find_one()['tags'], '["a", null]')
+        self.assertEqual(table.find(tags=['a', None]).count(), 1)
+
+        table.update(columns=['k'], k=1, tags={'b': True})
+        self.assertEqual(table.find_one()['tags'], '{"b": true}')
+        self.assertEqual(table.find(tags={'b': True}).count(), 1)
+
+        table.thaw(format='json', file_obj=StringIO('[{"tags": ["c"]}]'))
+        self.assertEqual(table.find(tags=['c']).count(), 1)
+
+    def test_column_names(self):
+        table = self.dataset['cn']
+        table.insert(**{'First Name': 'huey', 'order': 1})
+        table.create_index(['order'])
+        table.create_index(['First Name'], unique=True)
+        table.create_index(['id DESC'])  # SQL is allowed.
+        self.assertEqual(table.find_one(**{'First Name': 'huey'})['order'], 1)
+        table.update(columns=['First Name'], order=2, **{'First Name': 'huey'})
+        self.assertEqual(table.find_one()['order'], 2)
+
+    def test_setitem_constraint(self):
+        table = self.dataset['sc']
+        table.insert(name='huey')
+        table.create_index(['name'], unique=True)
+        data = {'name': 'zaizee'}
+        table[1] = data
+        self.assertEqual(data, {'name': 'zaizee'})
+        with self.assertRaises(IntegrityError):
+            table[2] = data
+        self.assertEqual(list(table), [{'id': 1, 'name': 'zaizee'}])
+
+    def test_freeze_thaw_newlines(self):
+        value = 'a\r\nb\rc\nd'
+        self.dataset['n1'].insert(value=value)
+        with tempfile.TemporaryDirectory() as path:
+            filename = os.path.join(path, 'n1.csv')
+            self.dataset['n1'].freeze(format='csv', filename=filename)
+            self.dataset['n2'].thaw(format='csv', filename=filename)
+        self.assertEqual(self.dataset['n2'].find_one()['value'], value)
 
     def test_pass_database(self):
         db = SqliteDatabase(':memory:')
@@ -742,3 +802,29 @@ class TestDataSet(ModelTestCase):
 
         ref2 = self.dataset['new_table']
         self.assertEqual(list(ref2.all()), [{'id': 1, 'data': 'foo'}])
+
+
+@requires_postgresql
+class TestDataSetPostgresql(ModelTestCase):
+    def test_freeze_thaw(self):
+        for table in ('ds1', 'ds2'):
+            self.execute('DROP TABLE IF EXISTS %s' % table)
+            self.execute('CREATE TABLE %s (id SERIAL PRIMARY KEY, '
+                         'data BYTEA, doc JSONB, tags TEXT[])' % table)
+        try:
+            dataset = DataSet(self.database)
+            dataset['ds1'].insert(data=b'\xff\x00', doc={'k': [1, None]},
+                                  tags=['a,b', 'c'])
+            for fmt in ('csv', 'json'):
+                buf = StringIO()
+                dataset['ds1'].freeze(format=fmt, file_obj=buf)
+                buf.seek(0)
+                dataset['ds2'].delete()
+                dataset['ds2'].thaw(format=fmt, file_obj=buf)
+                row = dataset['ds2'].find_one()
+                self.assertEqual(bytes(row['data']), b'\xff\x00')
+                self.assertEqual(row['doc'], {'k': [1, None]})
+                self.assertEqual(row['tags'], ['a,b', 'c'])
+        finally:
+            for table in ('ds1', 'ds2'):
+                self.execute('DROP TABLE IF EXISTS %s' % table)

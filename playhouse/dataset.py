@@ -14,6 +14,14 @@ from playhouse.db_url import connect
 from playhouse.migrate import migrate
 from playhouse.migrate import SchemaMigrator
 from playhouse.reflection import Introspector
+from playhouse.reflection import postgres_ext
+
+
+def _json_text(field, value):
+    # A text column would otherwise store the python repr.
+    if isinstance(field, _StringField) and isinstance(value, (dict, list)):
+        return json.dumps(value, default=str)
+    return value
 
 
 class DataSet(object):
@@ -125,7 +133,7 @@ class DataSet(object):
         return accum
 
     def __enter__(self):
-        self.connect()
+        self.connect(reuse_if_open=True)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -155,7 +163,7 @@ class DataSet(object):
                **kwargs):
         self._check_arguments(filename, file_obj, format, self._export_formats)
         if filename:
-            file_obj = open(filename, 'w', encoding=encoding)
+            file_obj = open(filename, 'w', encoding=encoding, newline='')
 
         exporter = self._export_formats[format](
             query,
@@ -172,7 +180,7 @@ class DataSet(object):
              base64_bytes=False, **kwargs):
         self._check_arguments(filename, file_obj, format, self._import_formats)
         if filename:
-            file_obj = open(filename, 'r', encoding=encoding)
+            file_obj = open(filename, 'r', encoding=encoding, newline='')
 
         importer = self._import_formats[format](
             self[table],
@@ -219,7 +227,9 @@ class Table(object):
             {'Meta': Meta})
 
     def create_index(self, columns, unique=False):
-        index = ModelIndex(self.model_class, columns, unique=unique)
+        combined = self.model_class._meta.combined
+        fields = [combined.get(column, column) for column in columns]
+        index = ModelIndex(self.model_class, fields, unique=unique)
         self.model_class.add_index(index)
         self.dataset._database.execute(index)
 
@@ -231,9 +241,11 @@ class Table(object):
         elif value is True or value is False:
             return BooleanField
         elif isinstance(value, int):
-            return IntegerField
+            return BigIntegerField
         elif isinstance(value, float):
-            return FloatField
+            return DoubleField
+        elif isinstance(value, _binary_types):
+            return BlobField
         elif isinstance(value, Decimal):
             return DecimalField
         return TextField
@@ -243,8 +255,8 @@ class Table(object):
         return [f.name for f in self.model_class._meta.sorted_fields]
 
     def _migrate_new_columns(self, data):
-        new_keys = set(data) - set(self.model_class._meta.fields)
-        new_keys -= set(self.model_class._meta.columns)
+        fields = self.model_class._meta.combined
+        new_keys = [key for key in data if key not in fields]
         if new_keys:
             operations = []
             for key in new_keys:
@@ -258,6 +270,11 @@ class Table(object):
 
             self.dataset.update_cache(self.name)
 
+    def _dump_nested(self, data):
+        fields = self.model_class._meta.combined
+        return {key: _json_text(fields.get(key), value)
+                for key, value in data.items()}
+
     def __getitem__(self, item):
         try:
             return self.model_class[item]
@@ -269,13 +286,15 @@ class Table(object):
             raise ValueError('Table.__setitem__() value must be a dict')
 
         pk = self.model_class._meta.primary_key
-        value[pk.name] = item
+        value = dict(value, **{pk.name: item})
 
         try:
             with self.dataset.transaction() as txn:
                 self.insert(**value)
         except IntegrityError:
             self.dataset.update_cache(self.name)
+            if self[item] is None:
+                raise  # Some other constraint, there is no row to update.
             self.update(columns=[pk.name], **value)
 
     def __delitem__(self, item):
@@ -283,14 +302,14 @@ class Table(object):
 
     def insert(self, **data):
         self._migrate_new_columns(data)
-        return self.model_class.insert(**data).execute()
+        return self.model_class.insert(**self._dump_nested(data)).execute()
 
     def _apply_where(self, query, filters, conjunction=None):
         conjunction = conjunction or operator.and_
         if filters:
             expressions = [
-                (self.model_class._meta.fields[column] == value)
-                for column, value in filters.items()]
+                (self.model_class._meta.combined[column] == value)
+                for column, value in self._dump_nested(filters).items()]
             query = query.where(reduce(conjunction, expressions))
         return query
 
@@ -302,7 +321,7 @@ class Table(object):
                 filters[column] = data.pop(column)
 
         return self._apply_where(
-            self.model_class.update(**data),
+            self.model_class.update(**self._dump_nested(data)),
             filters,
             conjunction).execute()
 
@@ -339,7 +358,7 @@ class Exporter(object):
             return value.isoformat() if self.iso8601_datetimes else str(value)
         elif isinstance(value, (Decimal, uuid.UUID)):
             return str(value)
-        elif isinstance(value, bytes):
+        elif isinstance(value, _binary_types):
             if self.base64_bytes:
                 return base64.urlsafe_b64encode(value).decode('utf8')
             return value.hex()
@@ -349,6 +368,7 @@ class Exporter(object):
         raise NotImplementedError
 
 
+_binary_types = (bytes, bytearray, memoryview)
 _datetime_types = (datetime.datetime, datetime.date, datetime.time)
 
 
@@ -370,6 +390,11 @@ class JSONExporter(Exporter):
 
 
 class CSVExporter(Exporter):
+    def _export_value(self, value):
+        if isinstance(value, (dict, list)):
+            return json.dumps(value, default=str)
+        return super(CSVExporter, self)._export_value(value)
+
     def export(self, file_obj, header=True, **kwargs):
         writer = csv.writer(file_obj, **kwargs)
         tuples = self.query.tuples().execute()
@@ -410,7 +435,7 @@ class Importer(object):
                 value = base64.urlsafe_b64decode(value.encode('utf8'))
             else:
                 value = bytes.fromhex(value)
-        return field.python_value(value)
+        return field.python_value(_json_text(field, value))
 
     def load(self, file_obj):
         raise NotImplementedError
@@ -438,6 +463,12 @@ class JSONImporter(Importer):
 
 
 class CSVImporter(Importer):
+    def _is_json(self, field):
+        # Lists and dicts are exported as json.
+        return field.field_type in ('JSON', 'JSONB') or (
+            postgres_ext is not None and
+            isinstance(field, postgres_ext.ArrayField))
+
     def load(self, file_obj, header=True, **kwargs):
         count = 0
         reader = (row for row in csv.reader(file_obj, **kwargs) if row)
@@ -473,6 +504,11 @@ class CSVImporter(Importer):
                     value = None
                 elif isinstance(field, BooleanField):
                     value = value.lower() in ('1', 't', 'true', 'y', 'yes')
+                elif self._is_json(field):
+                    try:
+                        value = json.loads(value)
+                    except ValueError:
+                        pass  # A bare string.
                 obj[field.name] = self._import_value(field, value)
 
             self.table.insert(**obj)
