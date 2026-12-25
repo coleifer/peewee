@@ -269,6 +269,40 @@ class TestPwizInvalidColumns(BasePwizTestCase):
             self.header + self.unknown + self.basemodel + expected))
 
 
+class TestPwizImportable(BasePwizTestCase):
+    def test_importable(self):
+        for sql in (
+                'CREATE TABLE a (id INTEGER PRIMARY KEY, "async" INTEGER, '
+                '"it\'s" TEXT DEFAULT \'x\\y\', '
+                'b_id INTEGER REFERENCES b (id))',
+                'CREATE TABLE b (id INTEGER PRIMARY KEY, '
+                'a_id INTEGER REFERENCES a (id))',
+                'CREATE INDEX a_part ON a ("async")\n  WHERE "async" > 1',
+                'CREATE INDEX b_a_id ON b (a_id)'):
+            self.database.execute_sql(sql)
+        with capture_output() as output:
+            print_models(self.introspector)
+
+        ns = {}
+        exec(output.data, ns)
+        A, B = ns['A'], ns['B']
+        self.assertEqual(sorted(A._meta.columns),
+                         ['async', 'b_id', 'id', "it's"])
+        self.assertTrue(A._meta.columns['b_id'].rel_model is B)
+        self.assertTrue(B._meta.columns['a_id'].rel_model is A)
+
+        # Foreign keys have an index only if the column does.
+        self.assertFalse(A._meta.columns['b_id'].index)
+        self.assertTrue(B._meta.columns['a_id'].index)
+
+    def test_primary_key_not_auto(self):
+        self.database.execute_sql(
+            'CREATE TABLE c (id INT NOT NULL PRIMARY KEY)')
+        with capture_output() as output:
+            print_models(self.introspector)
+        self.assertTrue('id = IntegerField(primary_key=True)' in output.data)
+
+
 class TestPwizIntrospectViews(BasePwizTestCase):
     requires = [Event]
 

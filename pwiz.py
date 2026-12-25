@@ -110,11 +110,14 @@ def print_models(introspector, tables=None, preserve_order=False,
                 disp = '%s - %s' % (column.name, column.raw_column_type or '?')
                 print('    # %s' % disp)
             else:
-                print('    %s' % column.get_field())
+                # The class is not defined yet if this is part of a cycle.
+                deferred = (column.is_foreign_key() and
+                            column.foreign_key.dest_table in accum)
+                print('    %s' % column.get_field(deferred))
 
         print('')
         print('    class Meta:')
-        print('        table_name = \'%s\'' % table)
+        print('        table_name = %r' % table)
         multi_column_indexes = database.multi_column_indexes(table)
         if multi_column_indexes:
             print('        indexes = (')
@@ -139,7 +142,8 @@ def print_models(introspector, tables=None, preserve_order=False,
         if unhandled:
             print('        # Unhandled indexes (partial or expression):')
             for index in unhandled:
-                print('        # %s' % (index.sql or index.name))
+                sql = ' '.join((index.sql or index.name).split())
+                print('        # %s' % sql)
 
         print('')
 

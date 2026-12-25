@@ -1,5 +1,6 @@
 import datetime
 import decimal
+import keyword
 import re
 import uuid
 import warnings
@@ -21,12 +22,7 @@ try:
 except ImportError:
     CockroachDatabase = None
 
-RESERVED_WORDS = set([
-    'and', 'as', 'assert', 'break', 'class', 'continue', 'def', 'del', 'elif',
-    'else', 'except', 'exec', 'finally', 'for', 'from', 'global', 'if',
-    'import', 'in', 'is', 'lambda', 'not', 'or', 'pass', 'print', 'raise',
-    'return', 'try', 'while', 'with', 'yield',
-])
+RESERVED_WORDS = set(keyword.kwlist) | set(['exec', 'print'])
 
 
 FieldTypeMap = {
@@ -105,12 +101,12 @@ class Column(object):
         if self.nullable:
             params['null'] = True
         if self.field_class is ForeignKeyField or self.name != self.column_name:
-            params['column_name'] = "'%s'" % self.column_name
+            params['column_name'] = repr(self.column_name)
         if self.primary_key and not issubclass(self.field_class, AutoField):
             params['primary_key'] = True
         if self.default is not None:
-            params['constraints'] = '[SQL("DEFAULT %s")]' % \
-                    self.default.replace('"', '\\"')
+            params['constraints'] = '[SQL(%r)]' % (
+                'DEFAULT %s' % self.default)
 
         # Handle ForeignKeyField-specific attributes.
         if self.is_foreign_key():
@@ -132,11 +128,18 @@ class Column(object):
                 params['unique'] = 'True'
             elif self.index and not self.is_foreign_key():
                 params['index'] = 'True'
+            elif not self.index and self.is_indexed_by_default():
+                params['index'] = 'False'
 
         return params
 
     def is_primary_key(self):
         return self.field_class is AutoField or self.primary_key
+
+    def is_indexed_by_default(self):
+        return self.is_foreign_key() or (
+            postgres_ext is not None and
+            issubclass(self.field_class, postgres_ext.IndexedFieldMixin))
 
     def is_foreign_key(self):
         return self.field_class is ForeignKeyField
@@ -157,7 +160,7 @@ class Column(object):
         self.to_field = dest and dest.name or None
         self.related_name = related_name or None
 
-    def get_field(self):
+    def get_field(self, deferred=False):
         # Generate the field definition for this column.
         field_params = {}
         for key, value in self.get_field_parameters().items():
@@ -165,11 +168,16 @@ class Column(object):
                 value = value.__name__
             field_params[key] = value
 
+        field_class = self.field_class
+        if deferred:
+            field_class = DeferredForeignKey
+            field_params['rel_model_name'] = repr(field_params.pop('model'))
+
         param_str = ', '.join('%s=%s' % (k, v)
                               for k, v in sorted(field_params.items()))
         field = '%s = %s(%s)' % (
             self.name,
-            self.field_class.__name__,
+            field_class.__name__,
             param_str)
 
         if self.field_class is UnknownField:
@@ -550,7 +558,7 @@ class DatabaseMetadata(_DatabaseMetadata):
 
 
 class Introspector(object):
-    pk_classes = [AutoField, IntegerField]
+    pk_classes = [AutoField]
 
     def __init__(self, metadata, schema=None):
         self.metadata = metadata
