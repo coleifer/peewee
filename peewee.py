@@ -4400,18 +4400,18 @@ class SqliteDatabase(Database):
                 return False
             raise OperationalError('schema "%s" already attached.' % name)
 
-        self._attached[name] = filename
         if not self.is_closed():
             self.execute_sql('ATTACH DATABASE ? AS ?', (filename, name))
+        self._attached[name] = filename
         return True
 
     def detach(self, name):
         if name not in self._attached:
             return False
 
-        del self._attached[name]
         if not self.is_closed():
             self.execute_sql('DETACH DATABASE ?', (name,))
+        del self._attached[name]
         return True
 
     def begin(self, lock_type=None):

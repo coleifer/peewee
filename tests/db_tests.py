@@ -1415,6 +1415,17 @@ class TestAttachDatabase(ModelTestCase):
         self.assertRaises(OperationalError, database.execute_sql,
                           'select * from cache.sqlite_master')
 
+    def test_attach_error(self):
+        # A database that could not be attached is not remembered.
+        database = get_in_memory_db()
+        database.connect()
+        self.assertRaises(OperationalError, database.attach,
+                          '/path/does/not/exist.db', 'cache')
+        database.close()
+        self.assertTrue(database.connect())
+        self.assertFalse(database.detach('cache'))
+        database.close()
+
     def test_sqlite_schema_support(self):
         class CacheData(Data):
             class Meta:

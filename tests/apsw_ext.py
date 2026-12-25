@@ -1,5 +1,6 @@
 import apsw
 import datetime
+import decimal
 
 from playhouse.apsw_ext import *
 from .base import ModelTestCase
@@ -150,6 +151,24 @@ class TestAPSWExtension(ModelTestCase):
                  .select(User.username)
                  .order_by(User.username.collate('reverse')))
         self.assertEqual([u.username for u in query], ['u2', 'u1', 'u0'])
+
+    def test_field_conversion(self):
+        # Values are converted by the field before being stored.
+        class Conv(Model):
+            d = DateField()
+            n = DecimalField(decimal_places=2, auto_round=True)
+            class Meta:
+                database = database
+        Conv.create_table()
+        try:
+            Conv.create(d=datetime.datetime(2020, 1, 2, 3, 4), n=1.239)
+            row = Conv.select().tuples().get()
+            self.assertEqual(row[1:], (datetime.date(2020, 1, 2),
+                                       decimal.Decimal('1.24')))
+            query = Conv.select().where(Conv.d == datetime.date(2020, 1, 2))
+            self.assertEqual(query.count(), 1)
+        finally:
+            Conv.drop_table()
 
     def test_db_pragmas(self):
         test_db = APSWDatabase(':memory:', pragmas=(

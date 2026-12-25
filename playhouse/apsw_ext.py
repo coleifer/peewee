@@ -99,7 +99,7 @@ class APSWDatabase(SqliteDatabase):
         for name, (klass, num_params) in self._aggregates.items():
             def make_aggregate(klass=klass):
                 return (klass(), klass.step, klass.finalize)
-            conn.createaggregatefunction(name, make_aggregate)
+            conn.createaggregatefunction(name, make_aggregate, num_params)
 
     def _load_collations(self, conn):
         for name, fn in self._collations.items():
@@ -161,9 +161,12 @@ class APSWDatabase(SqliteDatabase):
         return True
 
 
-def nh(s, v):
-    if v is not None:
-        return str(v)
+class _StringValue(object):
+    # Apsw does not convert these to a string, as sqlite3 does.
+    def db_value(self, v):
+        v = super(_StringValue, self).db_value(v)
+        if v is not None:
+            return str(v)
 
 class BooleanField(_BooleanField):
     def db_value(self, v):
@@ -171,14 +174,10 @@ class BooleanField(_BooleanField):
         if v is not None:
             return v and 1 or 0
 
-class DateField(_DateField):
-    db_value = nh
+class DateField(_StringValue, _DateField): pass
 
-class TimeField(_TimeField):
-    db_value = nh
+class TimeField(_StringValue, _TimeField): pass
 
-class DateTimeField(_DateTimeField):
-    db_value = nh
+class DateTimeField(_StringValue, _DateTimeField): pass
 
-class DecimalField(_DecimalField):
-    db_value = nh
+class DecimalField(_StringValue, _DecimalField): pass

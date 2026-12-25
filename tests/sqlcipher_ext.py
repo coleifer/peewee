@@ -48,6 +48,11 @@ class TestSqlCipher(CleanUpModelTestCase):
     database = db
     requires = [Thing]
 
+    def test_timeout(self):
+        db = SqlCipherDatabase(':memory:', passphrase=PASSPHRASE, timeout=2)
+        self.assertEqual(db.pragma('busy_timeout'), 2000)
+        db.close()
+
     def test_good_and_bad_passphrases(self):
         things = ('t1', 't2', 't3')
         for thing in things:
