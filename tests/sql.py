@@ -43,6 +43,10 @@ Note = Table('note', ['id', 'person_id', 'content'])
 # ===========================================================================
 
 class TestSelectQuery(BaseTestCase):
+    def test_where_empty(self):
+        query = User.select(User.c.id).where().orwhere().having()
+        self.assertSQL(query, 'SELECT "t1"."id" FROM "users" AS "t1"', [])
+
     def test_select(self):
         query = (User
                  .select(User.c.id, User.c.username)

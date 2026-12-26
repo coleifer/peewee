@@ -457,7 +457,7 @@ is_model = lambda o: isclass(o) and issubclass(o, Model)
 def _combine(existing, expressions, op=operator.and_):
     if existing is not None:
         expressions = (existing,) + expressions
-    return reduce(op, expressions)
+    return reduce(op, expressions) if expressions else None
 
 def ensure_tuple(value):
     if value is not None:
