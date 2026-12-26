@@ -737,9 +737,13 @@ class AsyncSqlitePool(object):
         self._closed = False
 
     async def initialize(self):
-        for _ in range(self._pool_size):
-            conn = await self._create_connection()
-            self._queue.put_nowait(conn)
+        try:
+            for _ in range(self._pool_size):
+                conn = await self._create_connection()
+                self._queue.put_nowait(conn)
+        except BaseException:
+            await self.close()
+            raise
         return self
 
     async def _create_connection(self):
@@ -747,8 +751,13 @@ class AsyncSqlitePool(object):
             self._database,
             isolation_level=None,
             **self._connect_params)
-        if self._on_connect is not None:
-            await self._on_connect(conn)
+        try:
+            if self._on_connect is not None:
+                await self._on_connect(conn)
+        except BaseException:
+            # The worker thread would keep the interpreter from exiting.
+            await conn.close()
+            raise
         return AsyncSqliteConnection(conn)
 
     async def acquire(self, timeout=None):

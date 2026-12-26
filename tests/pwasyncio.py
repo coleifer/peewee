@@ -2475,6 +2475,19 @@ class TestSqliteIntegration(IntegrationTests, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(other.in_transaction)
             self.assertFalse(db._state.conn.conn.in_transaction)
 
+    async def test_connect_hook_error(self):
+        conns = []
+        async def hook(conn):
+            self.addAsyncCleanup(conn.close)
+            conns.append(AsyncSqliteConnection(conn))
+            if len(conns) == 2:
+                raise ValueError('hook failed')
+
+        pool = AsyncSqlitePool(self.db_path, pool_size=3, on_connect=hook)
+        with self.assertRaises(ValueError):
+            await pool.initialize()
+        self.assertEqual([conn.stale() for conn in conns], [True, True])
+
     async def test_close_pool_during_release(self):
         db = AsyncSqliteDatabase(self.db_path, pool_size=1)
         conn = await db.aconnect()
