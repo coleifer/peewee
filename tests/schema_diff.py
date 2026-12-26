@@ -756,6 +756,12 @@ class TestTemplate(ModelTestCase):
         body = template(diff_models(self.database, [SdCons] + SD_MODELS))
         self.assertEqual(strip_header(body), CONSTRAINTS_BODY)
 
+        # An index which contains an expression is flagged.
+        SdCons._meta.indexes = [(('price', SQL('lower(code)')), False)]
+        body = template(diff_models(self.database, [SdCons] + SD_MODELS))
+        self.assertTrue("# TODO: sd_cons: index (('price', " in body)
+        self.assertFalse('indexes =' in body)
+
     @requires_sqlite
     @requires_models(SdPartial)
     def test_partial_index_todo(self):

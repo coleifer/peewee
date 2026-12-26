@@ -380,7 +380,8 @@ def _build_model(model, imports, todos, targets):
 
     indexes = []
     for index in (meta.indexes or ()):
-        if isinstance(index, (list, tuple)):
+        if isinstance(index, (list, tuple)) and \
+           all(isinstance(column, str) for column in index[0]):
             columns, unique = index
             indexes.append((tuple(columns), unique))
         else:
