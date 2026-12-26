@@ -308,7 +308,8 @@ class AsyncDatabaseMixin(object):
         if conn:
             self._state.reset()
             logger.debug('Releasing connection %s to pool.', id(conn))
-            await self._release_conn(conn)
+            # Finish the release if cancelled, or the pool loses the conn.
+            await asyncio.shield(self._release_conn(conn))
 
     async def _release_conn(self, conn):
         if getattr(conn, '_pool', None) is not self._pool:
@@ -770,9 +771,11 @@ class AsyncSqlitePool(object):
             await self._close_conn(conn)
             return
         valid = self._conn_is_valid(conn)
-        if valid and conn.conn.in_transaction:
+        if valid:
             # Roll back any transaction left open, e.g. by a dead task, so
-            # the next acquirer gets a clean connection.
+            # the next acquirer gets a clean connection. Do not check
+            # in_transaction here, it blocks the event loop when the worker
+            # thread is still running a cancelled statement.
             try:
                 await conn.conn.rollback()
             except Exception:
@@ -781,11 +784,11 @@ class AsyncSqlitePool(object):
         if not valid:
             await self._close_conn(conn)
             conn = await self._create_connection()
-        try:
-            self._queue.put_nowait(conn)
-        except asyncio.QueueFull:
-            # More conns extant than pool slots, close the surplus.
+        if self._closed or self._queue.full():
+            # Closed during the release, or more conns than pool slots.
             await self._close_conn(conn)
+        else:
+            self._queue.put_nowait(conn)
 
     async def close(self):
         # Close idle conns now, checked-out ones close on release.

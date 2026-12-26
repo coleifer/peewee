@@ -5,6 +5,7 @@ import contextvars
 import glob
 import inspect
 import itertools
+import sqlite3
 import tempfile
 import os
 import unittest
@@ -2444,6 +2445,44 @@ class TestSqliteIntegration(IntegrationTests, unittest.IsolatedAsyncioTestCase):
             r = await db.aexecute_sql('SELECT title_case(?)', ('test foo',))
             self.assertEqual(r.fetchone(), ('Test Foo',))
         await db.close_pool()
+
+    async def test_release_after_cancel(self):
+        # A cancelled statement keeps running on the worker thread.
+        db = AsyncSqliteDatabase(self.db_path, pool_size=1, acquire_timeout=2)
+        self.addAsyncCleanup(db.close_pool)
+        async with db:
+            pass
+
+        other = sqlite3.connect(self.db_path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute('BEGIN IMMEDIATE')
+        asyncio.get_running_loop().call_later(.3, other.commit)
+
+        async def begin():
+            async with db:
+                await db.aexecute_sql('BEGIN IMMEDIATE')
+
+        # Cancel the statement, then the release.
+        task = asyncio.create_task(begin())
+        for _ in range(2):
+            await asyncio.sleep(.05)
+            task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(other.in_transaction)  # Loop was not blocked.
+
+        async with db:
+            self.assertFalse(other.in_transaction)
+            self.assertFalse(db._state.conn.conn.in_transaction)
+
+    async def test_close_pool_during_release(self):
+        db = AsyncSqliteDatabase(self.db_path, pool_size=1)
+        conn = await db.aconnect()
+        release = asyncio.create_task(db._pool.release(conn))
+        await asyncio.sleep(0)
+        await db._pool.close()
+        await release
+        self.assertTrue(conn.stale())
 
     async def test_constraint_violation_recovery(self):
         await self.db.aexecute_sql(
