@@ -8521,6 +8521,11 @@ class ModelSelect(BaseModelSelect, Select):
             return src.model, False
         return None, False
 
+    def _get_join_column(self, src, field):
+        if isinstance(src, ModelAlias):
+            return FieldAlias.create(src, field)
+        return getattr(src, field.name if is_model(src) else field.column_name)
+
     def _normalize_join(self, src, dest, on, attr):
         # Allow "on" expression to have an alias that determines the
         # destination attribute for the joined data.
@@ -8560,15 +8565,9 @@ class ModelSelect(BaseModelSelect, Select):
                 src_model, dest_model, to_field, on)
 
             if on is None:
-                src_attr = 'name' if src_is_model else 'column_name'
-                dest_attr = 'name' if dest_is_model else 'column_name'
-                if is_backref:
-                    lhs = getattr(dest, getattr(fk_field, dest_attr))
-                    rhs = getattr(src, getattr(fk_field.rel_field, src_attr))
-                else:
-                    lhs = getattr(src, getattr(fk_field, src_attr))
-                    rhs = getattr(dest, getattr(fk_field.rel_field, dest_attr))
-                on = (lhs == rhs)
+                fk_src, rel_src = (dest, src) if is_backref else (src, dest)
+                on = (self._get_join_column(fk_src, fk_field) ==
+                      self._get_join_column(rel_src, fk_field.rel_field))
 
             if not attr:
                 if fk_field is not None and not is_backref:
@@ -8592,6 +8591,9 @@ class ModelSelect(BaseModelSelect, Select):
             join_ctx = dest
             constructor = dest_model
             attr = attr or dest_model._meta.name
+
+        if isinstance(constructor, ModelAlias):
+            constructor = constructor.model  # Subquery on an alias.
 
         return (on, attr, constructor, join_ctx)
 

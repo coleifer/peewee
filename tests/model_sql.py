@@ -1425,6 +1425,31 @@ class TestModelAliasFieldProperties(ModelTestCase):
         self.assertSQL(query, expected_sql, expected_params)
 
 
+class RenamedPK(TestModel):
+    id = AutoField(column_name='renamed_pk')
+
+class RenamedRef(TestModel):
+    # Aliases have a "model" attribute of their own.
+    model = ForeignKeyField(RenamedPK, column_name='ref')
+
+
+class TestJoinAliasColumnNames(BaseTestCase):
+    def test_join_alias(self):
+        PA, RA = RenamedPK.alias(), RenamedRef.alias()
+        on = 'ON ("t1"."ref" = "t2"."renamed_pk")'
+        on_rev = 'ON ("t2"."ref" = "t1"."renamed_pk")'
+        for src, dest, expected in (
+                (RenamedRef, PA, on),
+                (RA, RenamedPK, on),
+                (RA, PA, on),
+                (PA, RenamedRef, on_rev),
+                (RenamedPK, RA, on_rev),
+                (PA, RA, on_rev)):
+            query = src.select(src.id).join(dest)
+            sql, params = __sql__(query)
+            self.assertTrue(sql.endswith(expected), sql)
+
+
 class TestModelAliasEdgeCases(BaseTestCase):
     def test_setattr_raises(self):
         UA = User.alias()

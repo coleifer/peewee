@@ -3378,6 +3378,40 @@ class Score(TestModel):
     game = ForeignKeyField(Game)
     points = IntegerField()
 
+class JSUser(TestModel):
+    name = TextField(default='default')
+
+class JSNote(TestModel):
+    user = ForeignKeyField(JSUser, backref='notes')
+    content = TextField(default='default')
+
+class JSFlag(TestModel):
+    note = ForeignKeyField(JSNote, backref='flags')
+
+
+class TestJoinSubqueryOnAlias(ModelTestCase):
+    requires = [JSUser, JSNote, JSFlag]
+
+    def test_join_subquery_on_alias(self):
+        user = JSUser.create(name='u1')
+        note = JSNote.create(user=user, content='n1')
+        JSFlag.create(note=note)
+
+        # An alias gives the same result as the model.
+        for source in (JSNote, JSNote.alias()):
+            subq = source.select(source.id, source.user).alias('subq')
+            query = (JSFlag
+                     .select(JSFlag, subq.c.id, subq.c.user_id, JSUser.name)
+                     .join(subq, on=(JSFlag.note == subq.c.id), attr='sq')
+                     .join(JSUser, on=(subq.c.user_id == JSUser.id),
+                           attr='author'))
+            obj = query.get().sq
+            self.assertEqual(type(obj), JSNote)
+            self.assertEqual(obj.__data__, {'id': note.id, 'user': user.id})
+            self.assertFalse(obj.is_dirty())
+            self.assertEqual(obj.author.name, 'u1')
+
+
 class TestJoinSubqueryAggregateViaLeftOuter(ModelTestCase):
     requires = [Player, Game, Score]
 
