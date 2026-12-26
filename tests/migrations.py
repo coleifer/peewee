@@ -1046,6 +1046,18 @@ class TestSchemaMigration(ModelTestCase):
         finally:
             db.execute_sql('DROP TABLE IF EXISTS "uc"')
 
+    @requires_sqlite
+    def test_rebuild_named_foreign_key(self):
+        self.database.execute_sql(
+            'CREATE TABLE "nfk" ("id" INTEGER PRIMARY KEY, "p_id" INTEGER, '
+            'CONSTRAINT "nfk_p" FOREIGN KEY ("p_id") REFERENCES "page" ("id"))')
+        try:
+            migrate(self.migrator.drop_column('nfk', 'p_id', legacy=True))
+            columns = [c.name for c in self.database.get_columns('nfk')]
+            self.assertEqual(columns, ['id'])
+        finally:
+            self.database.execute_sql('DROP TABLE "nfk"')
+
     @skip_unless(IS_SQLITE_35, 'requires generated columns')
     def test_rebuild_generated_columns(self):
         db = self.database

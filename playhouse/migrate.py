@@ -904,7 +904,7 @@ class SqliteMigrator(SchemaMigrator):
 
         cleaned_columns = []
         for column_def in new_column_defs:
-            match = self.fk_re.match(column_def)
+            match = self.fk_re.search(column_def)  # May have a name first.
             if match is not None and match.groups()[0] == column_to_update:
                 column_def = fk_filter_fn(column_def)
             if column_def:
