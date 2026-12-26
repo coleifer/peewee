@@ -622,6 +622,21 @@ class TestForeignKeyPrimaryKeyManyToMany(ModelTestCase):
         al = AccountList.create(name='empty')
         self.assertEqual(list(al.accounts), [])
 
+    def test_query_count(self):
+        # The related person is not needed to get the account's key.
+        account = self.account_for('huey')
+        cats = AccountList.get(AccountList.name == 'cats')
+        good = AccountList.get(AccountList.name == 'good')
+        with self.assertQueryCount(4):
+            self.assertEqual(account.lists.count(), 2)
+            account.lists.add(good)
+            account.lists.remove(cats)
+            self.assertEqual(account.lists.count(), 2)
+
+        with self.assertQueryCount(2):
+            good.accounts.remove(account)
+            good.accounts.add(account)
+
 
 class Permission(TestModel):
     name = TextField()

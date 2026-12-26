@@ -7789,6 +7789,65 @@ class TestOverrideModelRepr(BaseTestCase):
         self.assertEqual(repr(Mixed()), 'mixin')
 
 
+class FPUser(TestModel):
+    username = TextField()
+
+class FPProfile(TestModel):
+    user = ForeignKeyField(FPUser, primary_key=True)
+
+class FPBadge(TestModel):
+    profile = ForeignKeyField(FPProfile, backref='badges')
+
+class FPDetail(TestModel):
+    profile = ForeignKeyField(FPProfile, primary_key=True)
+
+
+class TestForeignKeyToForeignKeyPK(ModelTestCase):
+    requires = [FPUser, FPProfile, FPBadge, FPDetail]
+
+    def setUp(self):
+        super(TestForeignKeyToForeignKeyPK, self).setUp()
+        self.ids = []
+        for username in ('u1', 'u2', 'u3'):
+            user = FPUser.create(username=username)
+            FPBadge.create(profile=FPProfile.create(user=user))
+            self.ids.append(user.id)
+
+    def test_join(self):
+        query = FPBadge.select(FPBadge, FPProfile).join(FPProfile)
+        with self.assertQueryCount(1):
+            self.assertEqual(sorted(b.__data__['profile'] for b in query),
+                             self.ids)
+
+    def test_instance_as_value(self):
+        profiles = list(FPProfile.select().order_by(FPProfile.user))
+        with self.assertQueryCount(0):
+            badge = FPBadge(profile=profiles[0])
+        self.assertEqual(badge.__data__['profile'], self.ids[0])
+
+        with self.assertQueryCount(3):
+            query = FPBadge.select().where(FPBadge.profile << profiles)
+            self.assertEqual(query.count(), 3)
+            self.assertEqual(profiles[1].badges.count(), 1)
+            FPBadge.insert(profile=profiles[1]).execute()
+
+    def test_unsaved(self):
+        user = FPUser(username='u4')
+        profile = FPProfile(user=user)
+        badge = FPBadge(profile=profile)
+        self.assertTrue(badge.profile_id is None)
+
+        user.save()
+        self.assertEqual(badge.profile_id, user.id)
+        profile.save(force_insert=True)
+        badge.save()
+        self.assertEqual(FPBadge.get_by_id(badge.id).profile_id, user.id)
+
+    def test_equality(self):
+        detail = FPDetail.create(profile=FPProfile.get())
+        self.assertEqual(detail, FPDetail.get())
+
+
 class ColAlias(TestModel):
     name = TextField(column_name='pname')
 

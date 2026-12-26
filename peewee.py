@@ -5566,7 +5566,9 @@ class ForeignKeyAccessor(FieldAccessor):
 
     def __set__(self, instance, obj):
         if isinstance(obj, self.rel_model):
-            instance.__data__[self.name] = getattr(obj, self.field.rel_field.name)
+            # Read the id, as the related key may itself be a foreign-key.
+            instance.__data__[self.name] = getattr(
+                obj, self.field.rel_field.safe_name)
             instance.__rel__[self.name] = obj
         else:
             fk_value = instance.__data__.get(self.name)
@@ -5588,7 +5590,7 @@ class BackrefAccessor(object):
 
     def __get__(self, instance, instance_type=None):
         if instance is not None:
-            dest = self.field.rel_field.name
+            dest = self.field.rel_field.safe_name
             return (self.rel_model
                     .select()
                     .where(self.field == getattr(instance, dest)))
@@ -5606,7 +5608,7 @@ class ObjectIdAccessor(object):
             if value is None:
                 rel_obj = instance.__rel__.get(self.field.name)
                 if rel_obj is not None:
-                    value = getattr(rel_obj, self.field.rel_field.name)
+                    value = getattr(rel_obj, self.field.rel_field.safe_name)
             return value
         return self.field
 
@@ -6671,7 +6673,7 @@ class ForeignKeyField(Field):
 
     def db_value(self, value):
         if isinstance(value, self.rel_model):
-            value = getattr(value, self.rel_field.name)
+            value = getattr(value, self.rel_field.safe_name)
         return self.rel_field.db_value(value)
 
     def python_value(self, value):
@@ -6818,7 +6820,7 @@ class ManyToManyFieldAccessor(FieldAccessor):
         self.dest_fk = dest_fks[0]
 
     def get_query(self, instance):
-        src_id = getattr(instance, self.src_fk.rel_field.name)
+        src_id = getattr(instance, self.src_fk.rel_field.safe_name)
         if src_id is None and self.field._prevent_unsaved:
             raise ValueError('Cannot access many-to-many "%s" on unsaved '
                              'instance "%s".' % (self.field, instance))
@@ -8863,8 +8865,8 @@ class ManyToManyQuery(ModelSelect):
     def __init__(self, instance, accessor, rel, *args, **kwargs):
         self._instance = instance
         self._accessor = accessor
-        self._src_attr = accessor.src_fk.rel_field.name
-        self._dest_attr = accessor.dest_fk.rel_field.name
+        self._src_attr = accessor.src_fk.rel_field.safe_name
+        self._dest_attr = accessor.dest_fk.rel_field.safe_name
         super(ManyToManyQuery, self).__init__(rel, (rel,), *args, **kwargs)
 
     def _id_list(self, model_or_id_list):
