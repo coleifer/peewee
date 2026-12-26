@@ -3,7 +3,6 @@ from libc.stdlib cimport free, malloc
 from libc.math cimport log, sqrt
 
 from difflib import SequenceMatcher
-from random import randint
 
 
 # FTS ranking functions.
@@ -317,51 +316,15 @@ def str_dist(a, b):
 
 # Math Aggregate.
 cdef class median(object):
-    cdef:
-        int ct
-        list items
+    cdef list items
 
     def __init__(self):
-        self.ct = 0
         self.items = []
 
-    cdef selectKth(self, int k, int s=0, int e=-1):
-        cdef:
-            int idx
-        if e < 0:
-            e = len(self.items)
-        idx = randint(s, e-1)
-        idx = self.partition_k(idx, s, e)
-        if idx > k:
-            return self.selectKth(k, s, idx)
-        elif idx < k:
-            return self.selectKth(k, idx + 1, e)
-        else:
-            return self.items[idx]
-
-    cdef int partition_k(self, int pi, int s, int e):
-        cdef:
-            int i, x
-
-        val = self.items[pi]
-        # Swap pivot w/last item.
-        self.items[e - 1], self.items[pi] = self.items[pi], self.items[e - 1]
-        x = s
-        for i in range(s, e):
-            if self.items[i] < val:
-                self.items[i], self.items[x] = self.items[x], self.items[i]
-                x += 1
-        self.items[x], self.items[e-1] = self.items[e-1], self.items[x]
-        return x
-
     def step(self, item):
-        self.items.append(item)
-        self.ct += 1
+        if item is not None:
+            self.items.append(item)
 
     def finalize(self):
-        if self.ct == 0:
-            return None
-        elif self.ct < 3:
-            return self.items[0]
-        else:
-            return self.selectKth(self.ct // 2)
+        if self.items:
+            return sorted(self.items)[len(self.items) // 2]

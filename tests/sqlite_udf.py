@@ -142,6 +142,16 @@ class TestAggregates(BaseTestUDF):
         self._store_values(4, 4, 1, 8, 2, 2, 5, 8, 1)
         self.assertEqual(self.sql1('select median(x) from generic;'), 4)
 
+        # The order of the rows does not matter, and NULL is ignored.
+        for values in ((1, 3), (3, 1), (1, None, 3), (None, 3, None, 1)):
+            Generic.delete().execute()
+            self._store_values(*values)
+            self.assertEqual(self.sql1('select median(x) from generic;'), 3)
+
+        Generic.delete().execute()
+        self._store_values(None, None)
+        self.assertEqual(self.sql1('select median(x) from generic;'), None)
+
     def test_mode(self):
         self.assertEqual(self.sql1('select mode(x) from generic;'), None)
 
@@ -149,6 +159,10 @@ class TestAggregates(BaseTestUDF):
         self.assertEqual(self.sql1('select mode(x) from generic;'), 1)
 
         self._store_values(4, 5, 6, 1, 3, 4, 1, 4, 9, 3, 4)
+        self.assertEqual(self.sql1('select mode(x) from generic;'), 4)
+
+        # NULL is ignored.
+        self._store_values(*[None] * 10)
         self.assertEqual(self.sql1('select mode(x) from generic;'), 4)
 
     def test_ranges(self):
