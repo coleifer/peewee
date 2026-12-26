@@ -7727,17 +7727,21 @@ class _BoundModelsContext(_callable_context_manager):
                           self.bind_backrefs)
 
     def __enter__(self):
-        self._orig_database = []
-        for model in self.models:
-            self._orig_database.append(model._meta.database)
-            model.bind(self.database, self.bind_refs, self.bind_backrefs,
-                       _exclude=set(self.models))
+        # Related models may each have a different database to restore.
+        self._orig_databases = {m: m._meta.database for m in self.models}
+        if self.bind_refs or self.bind_backrefs:
+            for model in self.models:
+                for _, related, _ in model._meta.model_graph(
+                        self.bind_refs, self.bind_backrefs):
+                    self._orig_databases[related] = related._meta.database
+
+        for model in self._orig_databases:
+            model.bind(self.database, bind_refs=False, bind_backrefs=False)
         return self.models
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        for model, db in zip(self.models, self._orig_database):
-            model.bind(db, self.bind_refs, self.bind_backrefs,
-                       _exclude=set(self.models))
+        for model, database in self._orig_databases.items():
+            model.bind(database, bind_refs=False, bind_backrefs=False)
 
 
 class Model(Node, metaclass=ModelBase):

@@ -232,6 +232,30 @@ class TestDatabase(DatabaseTestCase):
         db.close()
         alt_db.close()
 
+    def test_bind_ctx_related(self):
+        # Each related model goes back to its own database.
+        db1, db2, db3 = [get_in_memory_db() for _ in range(3)]
+        class A(TestModel):
+            class Meta:
+                database = db1
+        class B(TestModel):
+            a = ForeignKeyField(A)
+            class Meta:
+                database = db2
+
+        def assertDatabases(a, b):
+            self.assertTrue(A._meta.database is a)
+            self.assertTrue(B._meta.database is b)
+
+        for model in (A, B):
+            with db3.bind_ctx([model]):
+                assertDatabases(db3, db3)
+            assertDatabases(db1, db2)
+
+        with db3.bind_ctx([A], bind_backrefs=False):
+            assertDatabases(db3, db2)
+        assertDatabases(db1, db2)
+
     def test_bind_ctx_decorator(self):
         db = get_in_memory_db()
         alt_db = get_in_memory_db()
