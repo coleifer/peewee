@@ -11,6 +11,7 @@ from .base import ModelTestCase
 from .base import TestModel
 from .base import get_in_memory_db
 from .base import requires_models
+from .base import skip_if
 from .base import skip_unless
 from .base import skip_unless_db
 from .sqlite_helpers import compile_option
@@ -983,6 +984,33 @@ class TestFullTextSearch(BaseFTSTestCase, ModelTestCase):
             (0.047, 'A faith'),
             (0.049, 'Be faithful'),
             (0.049, 'Faith consists')], sort_cleaned=True)
+
+    @skip_unless(CYTHON_EXTENSION, 'requires _sqlite_udf c extension')
+    @skip_if(IS_CYSQLITE, 'cysqlite has its own lucene function')
+    def test_lucene_weights(self):
+        for c1, c2, c4 in (('aaaaa', 'bbbbb', 1), ('bbbbb', 'aaaaa', 2),
+                           ('aaaaa', '', 3), ('', '', 4), ('', '', 5)):
+            MultiColumn.create(c1=c1, c2=c2, c3='', c4=c4)
+
+        def assertResults(weights, expected):
+            query = MultiColumn.search_lucene('aaaaa', weights, True)
+            self.assertEqual(
+                sorted((mc.c4, round(mc.score, 2)) for mc in query),
+                expected)
+
+        # The other columns may be empty.
+        assertResults(None, [(1, -0.51), (2, -0.92), (3, -0.51)])
+        assertResults([2., 1., 0, 0], [(1, -1.02), (2, -0.92), (3, -1.02)])
+        assertResults([1., 3., 0, 0], [(1, -0.51), (2, -2.75), (3, -0.51)])
+
+    @skip_unless(CYTHON_EXTENSION, 'requires _sqlite_udf c extension')
+    def test_bm25f_mostly_empty(self):
+        # The average length of the column rounds down to zero.
+        for message in [''] * 10 + ['aaaaa']:
+            Document.create(message=message)
+        doc, = Document.search_bm25f('aaaaa', with_score=True)
+        self.assertEqual(doc.message, 'aaaaa')
+        self.assertTrue(doc.score < 0)
 
     def _test_fts_auto(self, ModelClass):
         posts = []
