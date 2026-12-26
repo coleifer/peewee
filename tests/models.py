@@ -7775,6 +7775,19 @@ class TestOverrideModelRepr(BaseTestCase):
         f = Foo(id=1337)
         self.assertEqual(repr(f), 'FOO: 1337')
 
+    def test_inherited_repr(self):
+        class Base(Model):
+            def __repr__(self):
+                return 'base'
+        class Child(Base): pass
+        class Mixin(object):
+            def __repr__(self):
+                return 'mixin'
+        class Mixed(Mixin, Model): pass
+
+        self.assertEqual(repr(Child()), 'base')
+        self.assertEqual(repr(Mixed()), 'mixin')
+
 
 class ColAlias(TestModel):
     name = TextField(column_name='pname')

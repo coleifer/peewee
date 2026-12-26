@@ -7673,11 +7673,7 @@ class ModelBase(type):
         for name, field in fields:
             cls._meta.add_field(name, field)
 
-        # Create a repr and error class before finalizing.
-        if '__repr__' not in attrs:
-            setattr(cls, '__repr__', lambda self: '<%s: %s>' % (
-                cls.__name__, self.__str__()))
-
+        # Create an error class before finalizing.
         exc_name = '%sDoesNotExist' % cls.__name__
         exc_attrs = {'__module__': cls.__module__}
         exception_class = type(exc_name, (DoesNotExist,), exc_attrs)
@@ -7756,6 +7752,9 @@ class Model(Node, metaclass=ModelBase):
 
         for k in kwargs:
             setattr(self, k, kwargs[k])
+
+    def __repr__(self):
+        return '<%s: %s>' % (type(self).__name__, self.__str__())
 
     def __str__(self):
         return str(self._pk) if self._meta.primary_key is not False else 'n/a'
