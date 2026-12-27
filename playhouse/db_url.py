@@ -54,7 +54,7 @@ def parseresult_to_dict(parsed, unquote_password=False, unquote_user=False):
             value = False
         elif value.lower() == 'true':
             value = True
-        elif value.isdigit():
+        elif value.isdecimal():
             value = int(value)
         elif '.' in value and all(p.isdigit() for p in value.split('.', 1)):
             try:

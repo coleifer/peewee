@@ -29,6 +29,11 @@ class TestDBUrl(BaseTestCase):
         self.assertEqual(cfg['baz'], '3.4.5')
         self.assertEqual(cfg['boolz'], False)
 
+    def test_db_url_non_decimal_digit(self):
+        cfg = parse('postgresql://hst/db?user=%C2%B2&connect_timeout=%D9%A5')
+        self.assertEqual(cfg['user'], '\u00b2')
+        self.assertEqual(cfg['connect_timeout'], 5)
+
     def test_db_url_no_unquoting(self):
         # By default, neither user nor password is not unescaped.
         cfg = parse('mysql://usr%40example.com:pwd%23@hst:123/db')
