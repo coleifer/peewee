@@ -7,6 +7,10 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+[View commits](https://github.com/coleifer/peewee/compare/4.5.5...master)
+
+## 4.5.5
+
 * Fix potential for overwriting a model instance's stored FK value when the 
   related PK isn't selected in a JOIN.
 * Better handling of transactions in asyncpg.
@@ -16,7 +20,7 @@ https://github.com/coleifer/peewee/releases
   a limit or offset. This resolves a few edge-cases and eliminates a MySQL
   special-case.
 
-[View commits](https://github.com/coleifer/peewee/compare/4.5.4...master)
+[View commits](https://github.com/coleifer/peewee/compare/4.5.4...4.5.5)
 
 ## 4.5.4
 
