@@ -280,10 +280,14 @@ class ReconnectMixin(object):
 
 def resolve_multimodel_query(query, key='_model_identifier'):
     mapping = {}
+    # Add the identifier to a private copy of each SELECT in the compound.
+    query = query.clone()
     accum = [query]
     while accum:
         curr = accum.pop()
         if isinstance(curr, CompoundSelectQuery):
+            curr.lhs = curr.lhs.clone()
+            curr.rhs = curr.rhs.clone()
             accum.extend((curr.lhs, curr.rhs))
             continue
 

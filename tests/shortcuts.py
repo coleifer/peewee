@@ -876,6 +876,18 @@ class TestResolveMultiModelQuery(ModelTestCase):
         obj = MMD.get()
         self.assertEqual((obj.key, obj.value), ('k2', 5))
 
+    def test_reuse_select_in_multiple_unions(self):
+        MMA.create(key='a', value=1)
+        MMB.create(key='b')
+        left = MMA.select(MMA.key)
+        query = left | MMB.select(MMB.key)
+        original = query.sql()
+
+        self.assertEqual(len(list(resolve_multimodel_query(query))), 2)
+        self.assertEqual(query.sql(), original)
+        other = left | MMC.select(MMC.key)
+        self.assertEqual(list(other.tuples()), [('a',)])
+
     def test_resolve_multimodel_query(self):
         MMA.insert_many([('k0', 0), ('k1', 1)]).execute()
         MMB.insert_many([('k10',), ('k11',)]).execute()
