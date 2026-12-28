@@ -11,12 +11,14 @@ from peewee import (
     Check,
     DatabaseProxy,
     DoesNotExist,
+    Expression,
     ForeignKeyField,
     IntegerField,
     Model,
     ModelAlias,
     ModelDelete,
     ModelSelect,
+    Negated,
     NodeList,
     NoopModelSelect,
     SqliteDatabase,
@@ -88,6 +90,11 @@ for u in User.alias().select():
 
 assert_type(User.select().get(), User)
 assert_type(User.select().get_or_none(), User | None)
+
+# Fields and subqueries can be compared to a value, and expressions negated.
+assert_type(User.age > 3, Expression)
+assert_type(User.select() > 3, Expression)
+assert_type(~(User.age > 3), Negated)
 
 # delete() constructs a DELETE query and resolves only on the class. On an
 # instance it raises TypeError at runtime (delete_instance() is the instance
