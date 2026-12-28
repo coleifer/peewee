@@ -965,25 +965,23 @@ class TestFullTextSearch(BaseFTSTestCase, ModelTestCase):
         for message in self.messages:
             Document.create(message=message)
 
-        def assertResults(term, expected, sort_cleaned=False):
+        def assertResults(term, expected):
             query = Document.search_lucene(term, with_score=True)
-            cleaned = [
+            self.assertEqual([
                 (round(doc.score, 3), ' '.join(doc.message.split()[:2]))
-                for doc in query]
-            if sort_cleaned:
-                cleaned = sorted(cleaned)
-            self.assertEqual(cleaned, expected)
+                for doc in query], expected)
 
         assertResults('things', [
             (-0.166, 'Faith has'),
             (-0.137, 'Be faithful')])
 
+        # In every row, so ranked by term frequency and row length alone.
         assertResults('faith', [
-            (0.036, 'All who'),
-            (0.042, 'Faith has'),
-            (0.047, 'A faith'),
-            (0.049, 'Be faithful'),
-            (0.049, 'Faith consists')], sort_cleaned=True)
+            (0, 'Be faithful'),
+            (0, 'Faith consists'),
+            (0, 'A faith'),
+            (0, 'Faith has'),
+            (0, 'All who')])
 
     @skip_unless(CYTHON_EXTENSION, 'requires _sqlite_udf c extension')
     @skip_if(IS_CYSQLITE, 'cysqlite has its own lucene function')

@@ -100,6 +100,8 @@ def peewee_lucene(py_match_info, *raw_weights):
             doc_length = match_info[L_O + icol]
             docs_with_term = match_info[x + 2] or 1. # n(qi)
             idf = log(total_docs / (docs_with_term + 1.))
+            if idf <= 0.0:
+                idf = 1e-6  # Term is in nearly every row, as in bm25.
             tf = sqrt(term_frequency)
             fieldNorms = 1.0 / sqrt(doc_length)
             score += (idf * tf * fieldNorms * weight)
