@@ -156,6 +156,12 @@ class TestModelToDict(ModelTestCase):
                 'id': self.user.id,
                 'username': 'peewee'})
 
+    def test_unsaved_foreign_key(self):
+        tweet = Tweet(user=User(username='new'), content='t1')
+        with self.assertQueryCount(0):
+            self.assertEqual(model_to_dict(tweet)['user'], {
+                'id': None, 'username': 'new'})
+
     def test_simple_recurse(self):
         tweet = Tweet.create(user=self.user, content='t1')
         with self.assertQueryCount(0):
@@ -875,6 +881,15 @@ class TestResolveMultiModelQuery(ModelTestCase):
 
         obj = MMD.get()
         self.assertEqual((obj.key, obj.value), ('k2', 5))
+
+    def test_reuse_member(self):
+        MMA.create(key='k1', value=1)
+        mma = MMA.select(MMA.key)
+        query = (mma | MMB.select(MMB.key)) | (mma | MMC.select(MMC.key))
+        for _ in range(2):
+            obj, = resolve_multimodel_query(query)
+            self.assertEqual((type(obj), obj.key), (MMA, 'k1'))
+        self.assertEqual(list(mma.tuples()), [('k1',)])
 
     def test_resolve_multimodel_query(self):
         MMA.insert_many([('k0', 0), ('k1', 1)]).execute()

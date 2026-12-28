@@ -7,6 +7,9 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+* Allow `model_to_dict()` to read cached related instance even if pk absent.
+* Don't mutate user query w/resolve multi-model query helper.
+
 [View commits](https://github.com/coleifer/peewee/compare/4.5.5...master)
 
 ## 4.5.5

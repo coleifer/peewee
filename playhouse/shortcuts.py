@@ -77,7 +77,7 @@ def model_to_dict(model, recurse=True, backrefs=False, only=None,
         if isinstance(field, ForeignKeyField) and recurse and field.lazy_load:
             # rel_obj may be None despite a fk value: a cached outer-join miss.
             rel_obj = getattr(model, field.name) \
-                if field_data is not None else None
+                if field_data is not None else model.__rel__.get(field.name)
             if rel_obj is not None:
                 field_data = to_dict(rel_obj, seen=seen | set((field,)))
             else:
@@ -280,17 +280,18 @@ class ReconnectMixin(object):
 
 def resolve_multimodel_query(query, key='_model_identifier'):
     mapping = {}
-    accum = [query]
-    while accum:
-        curr = accum.pop()
-        if isinstance(curr, CompoundSelectQuery):
-            accum.extend((curr.lhs, curr.rhs))
-            continue
 
-        model_class = curr.model
-        name = model_class._meta.table_name
-        mapping[name] = model_class
-        curr._returning = tuple(curr._returning) + (Value(name).alias(key),)
+    def tag(q):
+        # Tag copies, the caller may use the query or its members again.
+        if isinstance(q, CompoundSelectQuery):
+            q = q.clone()
+            q.lhs, q.rhs = tag(q.lhs), tag(q.rhs)
+            return q
+        name = q.model._meta.table_name
+        mapping[name] = q.model
+        return q.select_extend(Value(name).alias(key))
+
+    query = tag(query)
 
     def wrapped_iterator():
         for row in query.dicts().iterator():
