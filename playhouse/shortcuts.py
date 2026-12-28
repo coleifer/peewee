@@ -77,7 +77,7 @@ def model_to_dict(model, recurse=True, backrefs=False, only=None,
         if isinstance(field, ForeignKeyField) and recurse and field.lazy_load:
             # rel_obj may be None despite a fk value: a cached outer-join miss.
             rel_obj = getattr(model, field.name) \
-                if field_data is not None else None
+                if field_data is not None else model.__rel__.get(field.name)
             if rel_obj is not None:
                 field_data = to_dict(rel_obj, seen=seen | set((field,)))
             else:

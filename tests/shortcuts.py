@@ -156,6 +156,14 @@ class TestModelToDict(ModelTestCase):
                 'id': self.user.id,
                 'username': 'peewee'})
 
+    def test_unsaved_foreign_key(self):
+        tweet = Tweet(user=User(username='new'), content='draft')
+        with self.assertQueryCount(0):
+            self.assertEqual(model_to_dict(tweet)['user'], {
+                'id': None, 'username': 'new'})
+            self.assertIsNone(model_to_dict(tweet, recurse=False)['user'])
+            self.assertIsNone(model_to_dict(Tweet())['user'])
+
     def test_simple_recurse(self):
         tweet = Tweet.create(user=self.user, content='t1')
         with self.assertQueryCount(0):
