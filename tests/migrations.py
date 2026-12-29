@@ -1047,6 +1047,17 @@ class TestSchemaMigration(ModelTestCase):
             db.execute_sql('DROP TABLE IF EXISTS "uc"')
 
     @requires_sqlite
+    def test_rebuild_drop_not_null(self):
+        self.database.execute_sql(
+            'create table "dnn" (id integer primary key, '
+            'x text not null check (x is not null or id > 0))')
+        try:
+            migrate(self.migrator.drop_not_null('dnn', 'x', legacy=True))
+            self.database.execute_sql('insert into "dnn" (x) values (null)')
+        finally:
+            self.database.execute_sql('drop table "dnn"')
+
+    @requires_sqlite
     def test_rebuild_named_foreign_key(self):
         self.database.execute_sql(
             'CREATE TABLE "nfk" ("id" INTEGER PRIMARY KEY, "p_id" INTEGER, '

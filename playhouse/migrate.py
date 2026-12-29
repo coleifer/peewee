@@ -1045,7 +1045,13 @@ class SqliteMigrator(SchemaMigrator):
             return super(SqliteMigrator, self).drop_not_null(table, column)
 
         def _drop_not_null(column_name, column_def):
-            return column_def.replace('NOT NULL', '')
+            # A parenthesized CHECK is one word, so it is not modified.
+            words = _words(column_def)
+            for i in range(len(words)):
+                if ' '.join(words[i:i + 2]).upper() == 'NOT NULL':
+                    del words[i:i + 2]
+                    break
+            return ' '.join(words)
         return self._update_column(table, column, _drop_not_null)
 
     @operation
