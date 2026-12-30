@@ -3,6 +3,7 @@ import datetime
 import json
 
 from peewee import *
+from peewee import sqlite3
 from playhouse.sqlite_ext import *
 
 from .base import BaseTestCase
@@ -687,6 +688,13 @@ class TestJSONBFieldFunctions(TestJSONFieldFunctions):
 
 
 class TestSqliteExtensions(BaseTestCase):
+    def test_timestamp_converter(self):
+        db = SqliteDatabase(':memory:', detect_types=sqlite3.PARSE_COLNAMES)
+        value = datetime.datetime(2024, 3, 15, 12, 47, 5, 123456)
+        with db.connection_context():
+            row = db.execute_sql('SELECT ? AS "ts [timestamp]"', (value,)).fetchone()
+            self.assertEqual(row[0], value)
+
     def test_virtual_model(self):
         class Test(VirtualModel):
             class Meta:
