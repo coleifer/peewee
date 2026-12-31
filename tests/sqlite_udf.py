@@ -419,3 +419,17 @@ class TestScalarFunctions(BaseTestUDF):
         self.assertEqual(
             self.sql1('select strip_chars(?, ?)', '  hey foo ', ' '),
             'hey foo')
+
+    def test_json_contains_unhashable_list_item(self):
+        self.assertEqual(
+            self.sql1('select json_contains(?, ?)', '{"a": 1, "b": 2}', '["a", "b"]'),
+            1)
+        self.assertEqual(
+            self.sql1('select json_contains(?, ?)', '{"a": 1}', '["a", {"b": 2}]'),
+            0)
+        self.assertEqual(
+            self.sql1('select json_contains(?, ?)', '{"a": 1}', '[["a"]]'),
+            0)
+        self.assertEqual(
+            self.sql1('select json_contains(?, ?)', '{"a": {"b": 1}}', '{"a": [{"b": 1}]}'),
+            0)

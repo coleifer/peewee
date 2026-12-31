@@ -264,7 +264,7 @@ def json_contains(src_json, obj_json):
                     stack.append((obj[key], src[key]))
             elif isinstance(obj, list):
                 for item in obj:
-                    if item not in src:
+                    if isinstance(item, (dict, list)) or item not in src:
                         return False
             elif obj not in src:
                 return False
