@@ -377,6 +377,20 @@ class TestScalarFunctions(BaseTestUDF):
         for inp, outp in data:
             self.assertEqual(self.sql1('select tonumber(?)', inp), outp)
 
+    def test_null(self):
+        for call in ('strip_tz(NULL)', 'human_delta(NULL)', 'file_ext(NULL)',
+                     'gzip(NULL)', 'gunzip(NULL)', 'toggle(NULL)',
+                     'randomrange(NULL)', 'gauss_distribution(NULL, 1)',
+                     'sqrt(NULL)', 'tonumber(NULL)', "strip_chars(NULL, 'x')"):
+            self.assertIsNone(self.sql1('select %s' % call))
+
+    @requires_cython
+    def test_null_dist(self):
+        for name in ('levenshtein_dist', 'damerau_levenshtein_dist',
+                     'str_dist'):
+            self.assertIsNone(self.sql1("select %s(NULL, 'x')" % name))
+            self.assertIsNone(self.sql1("select %s('x', NULL)" % name))
+
     @requires_cython
     def test_leven(self):
         self.assertEqual(

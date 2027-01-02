@@ -244,6 +244,8 @@ def peewee_bm25f(py_match_info, *raw_weights):
 
 # String UDF.
 def damerau_levenshtein_dist(s1, s2):
+    if s1 is None or s2 is None:
+        return None
     cdef:
         int i, j, del_cost, add_cost, sub_cost
         int s1_len = len(s1), s2_len = len(s2)
@@ -275,6 +277,8 @@ def damerau_levenshtein_dist(s1, s2):
 
 # String UDF.
 def levenshtein_dist(a, b):
+    if a is None or b is None:
+        return None
     cdef:
         int add, delete, change
         int i, j
@@ -307,6 +311,8 @@ def levenshtein_dist(a, b):
 
 # String UDF.
 def str_dist(a, b):
+    if a is None or b is None:
+        return None
     cdef:
         int t = 0
 
