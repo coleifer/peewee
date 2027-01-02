@@ -377,6 +377,20 @@ class TestScalarFunctions(BaseTestUDF):
         for inp, outp in data:
             self.assertEqual(self.sql1('select tonumber(?)', inp), outp)
 
+    def test_null_inputs(self):
+        # NULL in, NULL out. A NULL argument must not abort the query.
+        for sql in ('select tonumber(NULL)',
+                    'select sqrt(NULL)',
+                    'select strip_tz(NULL)',
+                    'select human_delta(NULL)',
+                    'select file_ext(NULL)',
+                    'select strip_chars(NULL, ?)',
+                    'select strip_chars(?, NULL)',
+                    'select gzip(NULL)',
+                    'select gunzip(NULL)'):
+            params = ('x',) if '?' in sql else ()
+            self.assertIsNone(self.sql1(sql, *params))
+
     @requires_cython
     def test_leven(self):
         self.assertEqual(
