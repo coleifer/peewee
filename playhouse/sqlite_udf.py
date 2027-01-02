@@ -121,6 +121,8 @@ def if_then_else(cond, truthy, falsey=None):
 
 @udf(DATE)
 def strip_tz(date_str):
+    if date_str is None:
+        return None
     date_str = date_str.replace('T', ' ')
     tz_idx1 = date_str.find('+')
     if tz_idx1 != -1:
@@ -132,6 +134,8 @@ def strip_tz(date_str):
 
 @udf(DATE)
 def human_delta(nseconds, glue=', '):
+    if nseconds is None:
+        return None
     parts = (
         (86400 * 365, 'year'),
         (86400 * 30, 'month'),
@@ -155,7 +159,7 @@ def human_delta(nseconds, glue=', '):
 def file_ext(filename):
     try:
         res = os.path.splitext(filename)
-    except ValueError:
+    except (TypeError, ValueError):
         return None
     return res[1]
 
@@ -169,12 +173,16 @@ def file_read(filename):
 
 @udf(HELPER)
 def gzip(data, compression=9):
+    if data is None:
+        return None
     if isinstance(data, str):
         data = data.encode('utf8')
     return zlib.compress(data, compression)
 
 @udf(HELPER)
 def gunzip(data):
+    if data is None:
+        return None
     return zlib.decompress(data)
 
 @udf(HELPER)
@@ -222,14 +230,14 @@ def gauss_distribution(mean, sigma):
 def sqrt(n):
     try:
         return math.sqrt(n)
-    except ValueError:
+    except (TypeError, ValueError):
         return None
 
 @udf(MATH)
 def tonumber(s):
     try:
         return int(s)
-    except ValueError:
+    except (TypeError, ValueError):
         try:
             return float(s)
         except:
@@ -243,6 +251,8 @@ def substr_count(haystack, needle):
 
 @udf(STRING)
 def strip_chars(haystack, chars):
+    if haystack is None or chars is None:
+        return None
     return haystack.strip(chars)
 
 @udf(JSON)
