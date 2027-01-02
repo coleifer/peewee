@@ -68,7 +68,7 @@ except ImportError:
         mysql = None
 
 
-__version__ = '4.5.5'
+__version__ = '4.5.6'
 __all__ = [
     'AnyField',
     'AsIs',

@@ -7,10 +7,15 @@ https://github.com/coleifer/peewee/releases
 
 ## master
 
+[View commits](https://github.com/coleifer/peewee/compare/4.5.6...master)
+
+## 4.5.6
+
 * Allow `model_to_dict()` to read cached related instance even if pk absent.
 * Don't mutate user query w/resolve multi-model query helper.
+* Couple fixes for null-handling in sqlite udfs.
 
-[View commits](https://github.com/coleifer/peewee/compare/4.5.5...master)
+[View commits](https://github.com/coleifer/peewee/compare/4.5.5...4.5.6)
 
 ## 4.5.5
 
